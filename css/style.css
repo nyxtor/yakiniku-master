@@ -1152,10 +1152,11 @@ html, body {
 }
 
 .stage-stars {
-  font-size: 16px;
-  letter-spacing: 2px;
+  font-size: 13px;
+  letter-spacing: 1px;
   color: var(--accent-gold);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* Stage Clear Panel */

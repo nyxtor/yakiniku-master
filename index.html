@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;600;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/style.css?v=20261230b" />
 </head>
 <body>
   <div id="app">
@@ -99,8 +99,8 @@
         <div class="top-left">
           <button id="btn-home" class="icon-btn" title="回到大廳" aria-label="回到大廳">←</button>
           <div class="mode-pill">
-            <span id="hud-mode-label">Day 1 暖簾初開</span>
-            <span id="hud-progress" class="hud-sub">客 1/4</span>
+            <span id="hud-mode-label">Lv.1 炭火屋台</span>
+            <span id="hud-progress" class="hud-sub">0/4客</span>
           </div>
         </div>
 
@@ -176,20 +176,20 @@
       <div class="modal-backdrop" data-close-modal="modal-stages"></div>
       <div class="modal-panel stages-panel">
         <div class="modal-header">
-          <h2 class="brand-serif">🏮 選擇營業日（任務模式）</h2>
+          <h2 class="brand-serif">🏮 選擇挑戰店鋪（任務模式）</h2>
           <button class="modal-close" data-close-modal="modal-stages">✕</button>
         </div>
-        <p class="modal-desc">輕鬆控火、無時間壓力！依客人喜好烤出完美熟度並塗上指定醬料，解鎖更多食材。</p>
+        <p class="modal-desc">依難度分 5 大日式燒肉名店！必須以 <strong>★★★ 三星通關</strong> 才能解鎖下一等級店鋪（未滿三星營業額仍照常入袋，可先去商店升級爐具再挑戰）。</p>
         <div id="stage-list" class="stage-list"></div>
       </div>
     </div>
 
-    <!-- Day Clear Summary Modal -->
+    <!-- Stage Clear Summary Modal -->
     <div id="modal-stage-clear" class="modal hidden">
       <div class="modal-backdrop"></div>
       <div class="modal-panel clear-panel">
-        <div class="clear-badge">本日打烊</div>
-        <h2 id="clear-stage-title" class="brand-serif">Day 1 暖簾初開</h2>
+        <div class="clear-badge">營業結束</div>
+        <h2 id="clear-stage-title" class="brand-serif">Lv.1 下町・路邊炭火屋台</h2>
         <div id="clear-stars" class="clear-stars">★★★</div>
         <div class="clear-stats-grid">
           <div class="clear-stat">
@@ -209,7 +209,7 @@
         <div class="clear-actions">
           <button id="btn-clear-shop" class="btn-shop-sm">🏪 職人商店</button>
           <button id="btn-clear-replay" class="btn-ghost">再烤一次</button>
-          <button id="btn-clear-next" class="btn-primary-sm">前往下一天 →</button>
+          <button id="btn-clear-next" class="btn-primary-sm">前往下一間店 →</button>
           <button id="btn-clear-home" class="btn-ghost">回大廳</button>
         </div>
       </div>
@@ -349,6 +349,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/main.js?v=20261230b"></script>
 </body>
 </html>

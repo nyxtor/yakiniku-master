@@ -1,12 +1,15 @@
 // 寫實食材貼圖載入與像素級梅納反應（Maillard）多階段烤色預計算系統
-import { INGREDIENTS } from './config.js';
+import { INGREDIENTS } from './config.js?v=20261230b';
+
+const ASSET_V = '20261230b';
 
 function loadImage(src) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = (err) => reject(new Error(`Failed to load ${src}: ${err}`));
-    img.src = src;
+    const sep = src.includes('?') ? '&' : '?';
+    img.src = `${src}${sep}v=${ASSET_V}`;
   });
 }
 

@@ -1,5 +1,5 @@
 // 寫實日式炭火烤網、備長炭呼吸光影、食材梅納熟度與醬料塗層渲染引擎
-import { INGREDIENTS_BY_ID, SEASONINGS_BY_ID, getDonenessInfo } from './config.js';
+import { INGREDIENTS_BY_ID, SEASONINGS_BY_ID, getDonenessInfo } from './config.js?v=20261230b';
 
 // Deterministic pseudo-random helper for consistent spice speckle placement per meat instance
 function seededRand(seed) {

@@ -8,9 +8,9 @@ import {
   STAGES,
   CUSTOMERS,
   getCheapestUnlockedMeatCost,
-} from './config.js';
-import { ParticleSystem } from './particles.js';
-import { GrillRenderer } from './grillRenderer.js';
+} from './config.js?v=20261230b';
+import { ParticleSystem } from './particles.js?v=20261230b';
+import { GrillRenderer } from './grillRenderer.js?v=20261230b';
 
 function pickRandom(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
@@ -1434,10 +1434,13 @@ export class YakinikuGame {
   _notifyHUD() {
     if (this.callbacks.onHUDUpdate) {
       const match = this.getPlateMatchInfo();
+      const st = STAGES[this.stageIndex];
       this.callbacks.onHUDUpdate({
         mode: this.mode,
-        day: STAGES[this.stageIndex].day,
-        stageTitle: STAGES[this.stageIndex].title,
+        day: st.day,
+        rankLabel: st.rankLabel,
+        stageTitle: st.title,
+        shortTitle: st.shortTitle,
         resolvedOrders: this.resolvedOrders,
         totalOrders: this.totalOrders,
         servedCount: this.servedCount,

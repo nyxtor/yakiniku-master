@@ -14,10 +14,10 @@ import {
   getCheapestUnlockedMeatCost,
   getRecommendedWorkingCapital,
   hasAffordableUpgrade,
-} from './config.js';
-import { AssetManager } from './assets.js';
-import { BBQAudioEngine } from './audio.js';
-import { YakinikuGame } from './game.js';
+} from './config.js?v=20261230b';
+import { AssetManager } from './assets.js?v=20261230b';
+import { BBQAudioEngine } from './audio.js?v=20261230b';
+import { YakinikuGame } from './game.js?v=20261230b';
 
 const $ = (id) => document.getElementById(id);
 
@@ -413,16 +413,16 @@ function renderStageSelector() {
     const claimed = !!saveData.claimedStageBonuses[stage.day];
     const starText = unlocked
       ? `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}`
-      : '🔒 未解鎖';
+      : '🔒 需前店 ★★★';
 
     const btn = document.createElement('button');
     btn.className = 'stage-item';
     btn.disabled = !unlocked;
     btn.innerHTML = `
       <div class="stage-item-main">
-        <strong>Day ${stage.day}・${stage.title}</strong>
-        <small>${stage.subtitle}（${stage.ordersCount} 位客人）</small>
-        <small style="color:#f4be55">${claimed ? '✓ 已領取首次過關獎金' : stage.rewardNote}</small>
+        <strong><span class="shop-lv-pill">${stage.rankLabel} ${stage.difficulty}</span> ${stage.title}</strong>
+        <small>${stage.subtitle}</small>
+        <small style="color:#f4be55">${claimed ? '✓ 已達成 ★★★ 並領取通關獎金' : stage.rewardNote}</small>
       </div>
       <div class="stage-stars">${starText}</div>
     `;
@@ -715,7 +715,9 @@ function updateCustomerTimersUI(seats) {
 function updateHUD(hud) {
   const narrow = window.innerWidth <= 480;
   if (hud.mode === 'mission') {
-    $('hud-mode-label').textContent = narrow ? `Day ${hud.day}` : `Day ${hud.day} ${hud.stageTitle}`;
+    $('hud-mode-label').textContent = narrow
+      ? `${hud.rankLabel} ${hud.shortTitle}`
+      : `${hud.rankLabel} ${hud.stageTitle}`;
     $('hud-progress').textContent = `${hud.resolvedOrders}/${hud.totalOrders}客`;
   } else {
     $('hud-mode-label').textContent = narrow ? '♾️ 無限' : '♾️ 無限模式';
@@ -785,8 +787,9 @@ function handleStageComplete(summary) {
   const prevStars = saveData.stageStars[stage.day] || 0;
   if (stars > prevStars) saveData.stageStars[stage.day] = stars;
 
+  // Strictly require ★★★ (3 stars) to unlock the next restaurant rank & claim 3-star bonus!
   let bonusAwarded = 0;
-  if (stars >= 1 && !saveData.claimedStageBonuses[stage.day]) {
+  if (stars >= 3 && !saveData.claimedStageBonuses[stage.day]) {
     saveData.claimedStageBonuses[stage.day] = true;
     bonusAwarded = stage.clearBonus;
     saveData.coins += bonusAwarded;
@@ -794,31 +797,35 @@ function handleStageComplete(summary) {
   }
 
   let unlockedNext = false;
-  if (stars >= 1 && stage.day < STAGES.length && saveData.unlockedDay <= stage.day) {
+  if (stars >= 3 && stage.day < STAGES.length && saveData.unlockedDay <= stage.day) {
     saveData.unlockedDay = stage.day + 1;
     unlockedNext = true;
   }
   saveGameData(saveData);
   refreshTitleStats();
 
-  $('clear-stage-title').textContent = `Day ${stage.day}・${stage.title}`;
+  $('clear-stage-title').textContent = `${stage.rankLabel}・${stage.title}`;
   $('clear-stars').textContent = `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}`;
   $('clear-avg-score').textContent = `${avgScore} 分`;
   $('clear-coins').textContent = `¥${(coins + bonusAwarded).toLocaleString()}`;
   $('clear-served').textContent = summary.timeouts > 0 ? `${served} 位（棄單 ${summary.timeouts}）` : `${served} 位`;
 
   const unlockBox = $('clear-unlock-box');
-  if (bonusAwarded > 0) {
-    unlockBox.textContent = `🎉 獲得首次過關獎金 +¥${bonusAwarded.toLocaleString()}！${unlockedNext ? `並解鎖 Day ${stage.day + 1}！` : ''}快去商店採購新肉品或升級爐具吧！`;
-    unlockBox.classList.remove('hidden');
-  } else if (stage.day === STAGES.length && stars >= 1) {
-    unlockBox.textContent = '🏆 恭喜獲得炭火燒肉職人認證！去商店把所有極上食材與金邊七輪集滿吧！';
-    unlockBox.classList.remove('hidden');
-  } else if (stars === 0) {
-    unlockBox.textContent = '再多注意雙面翻面與指定醬料，就能順利過關領取獎金喔！';
+  const threeStarReq = stage.starThresholds[2];
+  if (stars >= 3) {
+    if (unlockedNext) {
+      const nextShop = STAGES[stage.day];
+      unlockBox.textContent = `🎉 達成 ★★★ 職人通關！${bonusAwarded > 0 ? `獲得獎金 +¥${bonusAwarded.toLocaleString()}，` : ''}已解鎖下一等級「${nextShop.rankLabel} ${nextShop.title}」！`;
+    } else if (stage.day === STAGES.length) {
+      unlockBox.textContent = `🏆 全店 ★★★ 制霸！${bonusAwarded > 0 ? `獲得獎金 +¥${bonusAwarded.toLocaleString()}，` : ''}你已是傳說級炭火燒肉職人！`;
+    } else {
+      unlockBox.textContent = `✨ 完美 ★★★ 通關！${bonusAwarded > 0 ? `獲得獎金 +¥${bonusAwarded.toLocaleString()}！` : '手藝爐火純青！'}`;
+    }
     unlockBox.classList.remove('hidden');
   } else {
-    unlockBox.classList.add('hidden');
+    const gap = Math.max(1, threeStarReq - avgScore);
+    unlockBox.textContent = `距離 ★★★ 晉級還差 ${gap} 分（需平均 ≥${threeStarReq} 分）！本局營業收入已保留，可先到商店升級爐具或裝潢再挑戰！`;
+    unlockBox.classList.remove('hidden');
   }
 
   const nextBtn = $('btn-clear-next');
