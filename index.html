@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a110b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>炭火焼肉 匠 — 日式休閒寫實烤肉遊戲</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;600;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Loading Screen -->
+    <div id="screen-loading" class="screen active">
+      <div class="loading-box">
+        <div class="noren-crest">匠</div>
+        <h1 class="brand-serif">炭火焼肉 匠</h1>
+        <p class="loading-sub">正在點燃備長炭、準備現切和牛…</p>
+        <div class="loading-bar-wrap">
+          <div id="loading-bar" class="loading-bar"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Title Screen -->
+    <div id="screen-title" class="screen">
+      <div class="title-bg"></div>
+      <div class="title-vignette"></div>
+
+      <div class="title-card">
+        <div class="noren-banner">
+          <span class="noren-flap">炭</span>
+          <span class="noren-flap">火</span>
+          <span class="noren-flap">焼</span>
+          <span class="noren-flap">肉</span>
+        </div>
+
+        <div class="title-emblem">
+          <div class="lantern-glow"></div>
+          <h1 class="title-main brand-serif">炭火焼肉 匠</h1>
+          <p class="title-tagline">寫實炭火滋滋作響・療癒系日式烤肉小館</p>
+        </div>
+
+        <div class="title-preview-strip">
+          <img src="assets/sprites/wagyu_raw.png" alt="和牛" />
+          <img src="assets/sprites/gyutan_raw.png" alt="牛舌" />
+          <img src="assets/sprites/prawn_raw.png" alt="明蝦" />
+          <img src="assets/sprites/shiitake_raw.png" alt="香菇" />
+        </div>
+
+        <div class="title-actions">
+          <button id="btn-mode-mission" class="btn-primary">
+            <span class="btn-icon">🏮</span>
+            <span class="btn-text">
+              <strong>任務模式・職人營業</strong>
+              <small>依客人點單控火塗醬・解鎖全食材與星等</small>
+            </span>
+          </button>
+
+          <button id="btn-mode-endless" class="btn-secondary">
+            <span class="btn-icon">🔥</span>
+            <span class="btn-text">
+              <strong>無限模式・休閒來客</strong>
+              <small>無時間限制・無限來客・全食材調料自由烤</small>
+            </span>
+          </button>
+        </div>
+
+        <div class="title-stats-row">
+          <div class="stat-chip">💰 累計營業額 <strong id="title-coins">¥0</strong></div>
+          <div class="stat-chip">🔥 無限最長連勝 <strong id="title-streak">0</strong></div>
+          <div class="stat-chip">🍽️ 無限招待 <strong id="title-served">0</strong> 位</div>
+        </div>
+
+        <div class="title-footer">
+          <button id="btn-title-help" class="btn-ghost-sm">❓ 玩法說明</button>
+          <span class="device-note">支援電腦滑鼠與手機觸控遊玩・建議開啟聲音享受烤肉 ASMR</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Gameplay Screen -->
+    <div id="screen-game" class="screen">
+      <!-- Top HUD Bar -->
+      <header class="top-bar">
+        <div class="top-left">
+          <button id="btn-home" class="icon-btn" title="回到大廳" aria-label="回到大廳">←</button>
+          <div class="mode-pill">
+            <span id="hud-mode-label">Day 1 暖簾初開</span>
+            <span id="hud-progress" class="hud-sub">客 1/4</span>
+          </div>
+        </div>
+
+        <div class="top-center">
+          <div class="hud-metric">
+            <span class="metric-icon">💰</span>
+            <strong id="hud-coins">¥0</strong>
+          </div>
+          <div id="hud-streak-wrap" class="hud-metric streak-metric">
+            <span class="metric-icon">🔥</span>
+            <strong id="hud-streak">0</strong>
+          </div>
+        </div>
+
+        <div class="top-right">
+          <button id="btn-toggle-hint" class="icon-btn active" title="熟度提示開關" aria-label="熟度提示">
+            <span>熟度</span>
+          </button>
+          <button id="btn-toggle-sfx" class="icon-btn active" title="烤肉音效" aria-label="烤肉音效">🔊</button>
+          <button id="btn-toggle-bgm" class="icon-btn active" title="氛圍音樂" aria-label="氛圍音樂">🎵</button>
+          <button id="btn-game-help" class="icon-btn" title="玩法說明" aria-label="玩法說明">?</button>
+        </div>
+      </header>
+
+      <!-- Customer Order Banner -->
+      <section class="order-strip" aria-live="polite">
+        <div class="customer-badge">
+          <div id="customer-avatar" class="customer-avatar"></div>
+          <div class="customer-meta">
+            <div class="customer-name-row">
+              <strong id="customer-name">佐藤先生</strong>
+              <span id="customer-role" class="customer-role">下班上班族</span>
+            </div>
+            <div id="customer-speech" class="customer-speech">辛苦一天，就想聽烤肉滋滋聲！</div>
+          </div>
+        </div>
+
+        <div id="order-items" class="order-items"></div>
+      </section>
+
+      <!-- Interactive Grill Canvas Stage -->
+      <main class="stage-wrap">
+        <canvas id="grill-canvas"></canvas>
+
+        <!-- Dynamic Plate Action Controls (positioned right beneath the ceramic plate) -->
+        <div id="plate-controls" class="plate-controls">
+          <button id="btn-serve" class="btn-serve" disabled>
+            <span class="serve-label">端給客人</span>
+            <span id="serve-count" class="serve-count">0/1</span>
+          </button>
+          <button id="btn-clear-plate" class="btn-clear-plate hidden" title="清空出餐盤">清空</button>
+        </div>
+
+        <!-- Subtle floating feedback toast when customer grades a dish -->
+        <div id="grade-banner" class="grade-banner hidden">
+          <div id="grade-title" class="grade-title">職人絕品！</div>
+          <div id="grade-detail" class="grade-detail">火候剛剛好 +¥650</div>
+        </div>
+      </main>
+
+      <!-- Bottom Ergonomic Control Dock (Mobile & Desktop) -->
+      <footer class="bottom-dock">
+        <!-- Row 1: Tongs + Classic Japanese Seasonings -->
+        <div id="seasoning-bar" class="seasoning-bar" role="toolbar" aria-label="工具與醬料"></div>
+
+        <!-- Row 2: Chilled Ingredients Tray -->
+        <div id="ingredient-bar" class="ingredient-bar" role="region" aria-label="現切食材盤"></div>
+      </footer>
+    </div>
+
+    <!-- Stage Select Modal -->
+    <div id="modal-stages" class="modal hidden">
+      <div class="modal-backdrop" data-close-modal="modal-stages"></div>
+      <div class="modal-panel stages-panel">
+        <div class="modal-header">
+          <h2 class="brand-serif">🏮 選擇營業日（任務模式）</h2>
+          <button class="modal-close" data-close-modal="modal-stages">✕</button>
+        </div>
+        <p class="modal-desc">輕鬆控火、無時間壓力！依客人喜好烤出完美熟度並塗上指定醬料，解鎖更多食材。</p>
+        <div id="stage-list" class="stage-list"></div>
+      </div>
+    </div>
+
+    <!-- Day Clear Summary Modal -->
+    <div id="modal-stage-clear" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-panel clear-panel">
+        <div class="clear-badge">本日打烊</div>
+        <h2 id="clear-stage-title" class="brand-serif">Day 1 暖簾初開</h2>
+        <div id="clear-stars" class="clear-stars">★★★</div>
+        <div class="clear-stats-grid">
+          <div class="clear-stat">
+            <span>平均評分</span>
+            <strong id="clear-avg-score">92 分</strong>
+          </div>
+          <div class="clear-stat">
+            <span>本日營業額</span>
+            <strong id="clear-coins">¥2,400</strong>
+          </div>
+          <div class="clear-stat">
+            <span>招待客數</span>
+            <strong id="clear-served">4 位</strong>
+          </div>
+        </div>
+        <div id="clear-unlock-box" class="clear-unlock-box hidden"></div>
+        <div class="clear-actions">
+          <button id="btn-clear-replay" class="btn-ghost">再烤一次</button>
+          <button id="btn-clear-next" class="btn-primary-sm">前往下一天 →</button>
+          <button id="btn-clear-home" class="btn-ghost">回大廳</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- How to Play Modal -->
+    <div id="modal-help" class="modal hidden">
+      <div class="modal-backdrop" data-close-modal="modal-help"></div>
+      <div class="modal-panel help-panel">
+        <div class="modal-header">
+          <h2 class="brand-serif">🔥 職人烤肉指南</h2>
+          <button class="modal-close" data-close-modal="modal-help">✕</button>
+        </div>
+        <div class="help-steps">
+          <div class="help-step">
+            <span class="step-num">1</span>
+            <div>
+              <strong>放上烤網</strong>
+              <p>輕點下方食材即可直接上烤網，也可以按住向上拖曳到指定位置。烤網中央火力最強、外圈為微火保溫區。</p>
+            </div>
+          </div>
+          <div class="help-step">
+            <span class="step-num">2</span>
+            <div>
+              <strong>翻面烤均勻</strong>
+              <p>在「夾子」模式下，<strong>輕點烤網上的肉片即可翻面</strong>！正反兩面獨立計算熟度，看到底部轉色或提示「翻面!」就可以翻囉。</p>
+            </div>
+          </div>
+          <div class="help-step">
+            <span class="step-num">3</span>
+            <div>
+              <strong>依點單刷醬・撒料</strong>
+              <p>點選下方醬料或調料罐後，直接點擊或滑過肉片就能刷醬／撒粉（烤網上或餐盤上皆可塗抹），也能直接將調料拖曳到肉上！</p>
+            </div>
+          </div>
+          <div class="help-step">
+            <span class="step-num">4</span>
+            <div>
+              <strong>擺盤上菜・試吃棄肉</strong>
+              <p>用「夾子」把烤好的肉拖到黑陶出餐盤，再按「端給客人」即可得分。不小心烤焦或想偷吃，可以拖到旁邊的「試吃・棄肉」小碟。</p>
+            </div>
+          </div>
+        </div>
+        <div class="help-tip">💡 點擊右上角「熟度」按鈕可自由開關熟度條，想純憑寫實肉色與滋滋聲盲烤也沒問題！</div>
+        <button class="btn-primary-sm full-width" data-close-modal="modal-help">了解，開烤！</button>
+      </div>
+    </div>
+
+    <!-- Floating Drag Ghost for Seasoning One-Shot Drag -->
+    <div id="drag-season-ghost" class="drag-season-ghost hidden"></div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

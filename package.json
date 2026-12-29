@@ -1,0 +1,19 @@
+{
+  "name": "yakiniku-master",
+  "version": "1.0.0",
+  "description": "炭火焼肉 匠 — 日式休閒寫實炭火烤肉網頁遊戲（支援電腦滑鼠與手機觸控）",
+  "private": true,
+  "scripts": {
+    "start": "./start.sh 8765",
+    "dev": "python3 -m http.server 8765 --bind 0.0.0.0"
+  },
+  "keywords": [
+    "yakiniku",
+    "bbq",
+    "html5-game",
+    "canvas",
+    "web-audio",
+    "casual-game",
+    "mobile-friendly"
+  ]
+}
