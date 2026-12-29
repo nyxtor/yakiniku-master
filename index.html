@@ -57,7 +57,7 @@
             <span class="btn-icon">🏮</span>
             <span class="btn-text">
               <strong>任務模式・職人營業</strong>
-              <small>依客人點單控火塗醬・解鎖全食材與星等</small>
+              <small>限時耐心條・最多 3 客同時點餐・升級爐具大顯身手</small>
             </span>
           </button>
 
@@ -65,13 +65,22 @@
             <span class="btn-icon">🔥</span>
             <span class="btn-text">
               <strong>無限模式・休閒來客</strong>
-              <small>無時間限制・無限來客・全食材調料自由烤</small>
+              <small>無時間限制・最多 3 客悠閒點單・邊烤邊賺錢升級</small>
             </span>
+          </button>
+
+          <button id="btn-title-shop" class="btn-shop-title">
+            <span class="btn-icon">🏪</span>
+            <span class="btn-text">
+              <strong>職人商店・採購與爐具升級</strong>
+              <small>雙模式共用資金・解鎖和牛明蝦與金邊七輪</small>
+            </span>
+            <span id="title-shop-badge" class="shop-badge hidden">可升級</span>
           </button>
         </div>
 
         <div class="title-stats-row">
-          <div class="stat-chip">💰 累計營業額 <strong id="title-coins">¥0</strong></div>
+          <div class="stat-chip">💰 目前資金 <strong id="title-coins">¥0</strong></div>
           <div class="stat-chip">🔥 無限最長連勝 <strong id="title-streak">0</strong></div>
           <div class="stat-chip">🍽️ 無限招待 <strong id="title-served">0</strong> 位</div>
         </div>
@@ -107,6 +116,9 @@
         </div>
 
         <div class="top-right">
+          <button id="btn-game-shop" class="icon-btn shop-icon-btn" title="職人商店升級" aria-label="職人商店">
+            🏪<span id="game-shop-dot" class="afford-dot hidden"></span>
+          </button>
           <button id="btn-toggle-hint" class="icon-btn active" title="熟度提示開關" aria-label="熟度提示">
             <span>熟度</span>
           </button>
@@ -116,20 +128,9 @@
         </div>
       </header>
 
-      <!-- Customer Order Banner -->
+      <!-- Multi-Customer Counter Banner (1 to 3 concurrent customer seats) -->
       <section class="order-strip" aria-live="polite">
-        <div class="customer-badge">
-          <div id="customer-avatar" class="customer-avatar"></div>
-          <div class="customer-meta">
-            <div class="customer-name-row">
-              <strong id="customer-name">佐藤先生</strong>
-              <span id="customer-role" class="customer-role">下班上班族</span>
-            </div>
-            <div id="customer-speech" class="customer-speech">辛苦一天，就想聽烤肉滋滋聲！</div>
-          </div>
-        </div>
-
-        <div id="order-items" class="order-items"></div>
+        <div id="customer-slots" class="customer-slots" style="--seat-cols: 1;"></div>
       </section>
 
       <!-- Interactive Grill Canvas Stage -->
@@ -139,8 +140,8 @@
         <!-- Dynamic Plate Action Controls (positioned right beneath the ceramic plate) -->
         <div id="plate-controls" class="plate-controls">
           <button id="btn-serve" class="btn-serve" disabled>
-            <span class="serve-label">端給客人</span>
-            <span id="serve-count" class="serve-count">0/1</span>
+            <span id="serve-label" class="serve-label">端給客人</span>
+            <span id="serve-count" class="serve-count hidden">0/1</span>
           </button>
           <button id="btn-clear-plate" class="btn-clear-plate hidden" title="清空出餐盤">清空</button>
         </div>
@@ -150,15 +151,23 @@
           <div id="grade-title" class="grade-title">職人絕品！</div>
           <div id="grade-detail" class="grade-detail">火候剛剛好 +¥650</div>
         </div>
+
+        <!-- Locked item prompt toast (when tapping an unowned meat or seasoning) -->
+        <div id="lock-toast" class="lock-toast hidden" role="status" aria-live="polite">
+          <span id="lock-toast-text" class="lock-toast-text">🔒 尚未解鎖！請前往商店升級</span>
+          <button id="btn-lock-go-shop" class="btn-lock-go-shop" type="button">前往商店 →</button>
+        </div>
       </main>
 
       <!-- Bottom Ergonomic Control Dock (Mobile & Desktop) -->
       <footer class="bottom-dock">
-        <!-- Row 1: Tongs + Classic Japanese Seasonings -->
+        <!-- Row 1: Fixed Left Tongs + 3x2 Full-Name Seasoning Rack -->
         <div id="seasoning-bar" class="seasoning-bar" role="toolbar" aria-label="工具與醬料"></div>
 
         <!-- Row 2: Chilled Ingredients Tray -->
-        <div id="ingredient-bar" class="ingredient-bar" role="region" aria-label="現切食材盤"></div>
+        <div class="ingredient-bar-wrap">
+          <div id="ingredient-bar" class="ingredient-bar" role="region" aria-label="現切食材盤"></div>
+        </div>
       </footer>
     </div>
 
@@ -198,10 +207,101 @@
         </div>
         <div id="clear-unlock-box" class="clear-unlock-box hidden"></div>
         <div class="clear-actions">
+          <button id="btn-clear-shop" class="btn-shop-sm">🏪 職人商店</button>
           <button id="btn-clear-replay" class="btn-ghost">再烤一次</button>
           <button id="btn-clear-next" class="btn-primary-sm">前往下一天 →</button>
           <button id="btn-clear-home" class="btn-ghost">回大廳</button>
         </div>
+      </div>
+    </div>
+
+    <!-- Upgrade Shop Modal -->
+    <div id="modal-shop" class="modal hidden">
+      <div class="modal-backdrop" data-close-modal="modal-shop"></div>
+      <div class="modal-panel shop-panel">
+        <div class="modal-header">
+          <h2 class="brand-serif">🏪 職人商店</h2>
+          <div class="shop-header-right">
+            <span class="shop-wallet">💰 <strong id="shop-wallet-coins">¥0</strong></span>
+            <button class="modal-close" data-close-modal="modal-shop">✕</button>
+          </div>
+        </div>
+        <p class="modal-desc">任務與無限模式共用資金！購入新肉品與調料可提高客單價，升級爐具更會全面提升炭火、烤網與烤肉質感。</p>
+
+        <div class="shop-tabs" role="tablist">
+          <button class="shop-tab active" data-shop-tab="ingredients" role="tab">
+            🥩 肉類<span id="tab-dot-ingredients" class="tab-dot hidden"></span>
+          </button>
+          <button class="shop-tab" data-shop-tab="seasonings" role="tab">
+            🍶 調料<span id="tab-dot-seasonings" class="tab-dot hidden"></span>
+          </button>
+          <button class="shop-tab" data-shop-tab="equipment" role="tab">
+            🔥 爐具裝潢<span id="tab-dot-equipment" class="tab-dot hidden"></span>
+          </button>
+        </div>
+
+        <div id="shop-content" class="shop-content"></div>
+
+        <div class="shop-footer">
+          <button id="btn-reset-save" class="btn-reset-save" type="button">重置存檔</button>
+          <button class="btn-primary-sm" data-close-modal="modal-shop" type="button">返回烤肉</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Purchase / Upgrade Confirmation Modal (with Working Capital Advisory) -->
+    <div id="modal-confirm-buy" class="modal modal-top hidden">
+      <div class="modal-backdrop" data-close-modal="modal-confirm-buy"></div>
+      <div class="modal-panel confirm-panel">
+        <div class="modal-header">
+          <h2 id="confirm-buy-title" class="brand-serif">確認購入嗎？</h2>
+          <button class="modal-close" data-close-modal="modal-confirm-buy">✕</button>
+        </div>
+        <div id="confirm-buy-item" class="confirm-buy-item">鮮香菇（-¥1,400）</div>
+        <div class="confirm-balance-box">
+          <div class="confirm-bal-row">
+            <span>目前資金</span>
+            <strong id="confirm-bal-before">¥1,500</strong>
+          </div>
+          <div class="confirm-bal-row">
+            <span>交易後預計剩餘</span>
+            <strong id="confirm-bal-after">¥100</strong>
+          </div>
+        </div>
+        <div id="confirm-reserve-alert" class="confirm-reserve-alert"></div>
+        <div class="confirm-actions">
+          <button class="btn-ghost" data-close-modal="modal-confirm-buy" type="button">取消</button>
+          <button id="btn-confirm-buy-yes" class="btn-primary-sm" type="button">確認購入</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bankruptcy Game Over Modal -->
+    <div id="modal-gameover" class="modal modal-top hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-panel gameover-panel">
+        <div class="gameover-badge">資金耗盡・小店歇業</div>
+        <h2 class="brand-serif">炭火熄滅了…</h2>
+        <p id="gameover-reason" class="gameover-reason">
+          目前僅剩 ¥0，不足以進貨最便宜的肉品，且烤網與出餐盤皆已無食材。
+        </p>
+        <div class="clear-stats-grid">
+          <div class="clear-stat">
+            <span>累計招待</span>
+            <strong id="go-served">0 位</strong>
+          </div>
+          <div class="clear-stat">
+            <span>累計營收</span>
+            <strong id="go-earned">¥0</strong>
+          </div>
+          <div class="clear-stat">
+            <span>最高連勝</span>
+            <strong id="go-streak">0</strong>
+          </div>
+        </div>
+        <button id="btn-gameover-restart" class="btn-primary-sm full-width" type="button">
+          🔥 重新創業（重置存檔並領取 ¥500）
+        </button>
       </div>
     </div>
 
@@ -217,8 +317,8 @@
           <div class="help-step">
             <span class="step-num">1</span>
             <div>
-              <strong>放上烤網</strong>
-              <p>輕點下方食材即可直接上烤網，也可以按住向上拖曳到指定位置。烤網中央火力最強、外圈為微火保溫區。</p>
+              <strong>進貨放上烤網</strong>
+              <p>輕點下方食材即可進貨上烤網（會立即扣除進貨成本），也可按住向上拖曳到指定位置。烤網中央強火、外圈微火保溫；若資金不足以買肉且無肉可烤，小店就會倒閉重來喔！</p>
             </div>
           </div>
           <div class="help-step">
@@ -232,14 +332,14 @@
             <span class="step-num">3</span>
             <div>
               <strong>依點單刷醬・撒料</strong>
-              <p>點選下方醬料或調料罐後，直接點擊或滑過肉片就能刷醬／撒粉（烤網上或餐盤上皆可塗抹），也能直接將調料拖曳到肉上！</p>
+              <p>點選調料格即可切換（再點一次或點左側「夾子」切回），接著直接點擊或滑過烤網／餐盤上的肉片即可刷醬、撒粉或擠檸檬。</p>
             </div>
           </div>
           <div class="help-step">
             <span class="step-num">4</span>
             <div>
-              <strong>擺盤上菜・試吃棄肉</strong>
-              <p>用「夾子」把烤好的肉拖到黑陶出餐盤，再按「端給客人」即可得分。不小心烤焦或想偷吃，可以拖到旁邊的「試吃・棄肉」小碟。</p>
+              <strong>湊齊擺盤上菜・丟掉焦肉</strong>
+              <p>用「夾子」把該位客人點的所有烤熟肉片都放進黑陶出餐盤，系統會自動匹配（撞單優先給剩餘時間較少的客人），按「端給客人」或點亮框客人卡片即可出餐。烤焦的肉可拖進旁邊「丟掉」小碟。</p>
             </div>
           </div>
         </div>
@@ -247,9 +347,6 @@
         <button class="btn-primary-sm full-width" data-close-modal="modal-help">了解，開烤！</button>
       </div>
     </div>
-
-    <!-- Floating Drag Ghost for Seasoning One-Shot Drag -->
-    <div id="drag-season-ghost" class="drag-season-ghost hidden"></div>
   </div>
 
   <script type="module" src="js/main.js"></script>

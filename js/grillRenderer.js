@@ -19,11 +19,16 @@ export class GrillRenderer {
       bowl:  { x: 640, y: 410, r: 44 },
     };
 
-    // Reusable scratch canvas for crisp alpha-clipped sauce glaze & seasoning speckles
+    // Reusable scratch canvases for crisp alpha-clipped sauce glaze & 3D flip side-thickness (100% iOS Safari fast!)
     this.scratch = document.createElement('canvas');
     this.scratch.width = 280;
     this.scratch.height = 280;
     this.sctx = this.scratch.getContext('2d');
+
+    this.sideScratch = document.createElement('canvas');
+    this.sideScratch.width = 280;
+    this.sideScratch.height = 280;
+    this.sidectx = this.sideScratch.getContext('2d');
   }
 
   computeLayout(width, height) {
@@ -111,34 +116,35 @@ export class GrillRenderer {
 
   render(ctx, state, particles, time) {
     const { width, height, grill, plate, bowl } = this.layout;
+    const upgrades = state.upgrades || { stove: 1, grate: 1, decor: 1 };
     ctx.clearRect(0, 0, width, height);
 
-    // 1. Photorealistic Japanese dark wood tabletop
-    this._drawWoodBackground(ctx, width, height, grill);
+    // 1. Photorealistic Japanese dark wood tabletop + Decor lantern lighting
+    this._drawWoodBackground(ctx, width, height, grill, upgrades, time);
 
-    // 2. Shichirin Cast-Iron Pit & Glowing Binchotan Charcoal Bed
-    this._drawCharcoalPit(ctx, grill, time);
+    // 2. Shichirin Cast-Iron / Copper / Gold-Trimmed Pit & Glowing Binchotan Charcoal Bed
+    this._drawCharcoalPit(ctx, grill, upgrades, time);
 
     // 3. Rising coal sparks underneath the iron grate
     particles.renderUnderSmoke(ctx);
 
-    // 4. Stainless Steel Yakiniku Iron Grate
-    this._drawIronGrate(ctx, grill, time);
+    // 4. Upgraded Steel / Fine Cross-Hatch / Champagne-Gold Yakiniku Grate
+    this._drawIronGrate(ctx, grill, upgrades, time);
 
-    // 5. Realistic Japanese Ceramic Serving Plate & Tasting/Discard Bowl
-    this._drawServingPlate(ctx, plate, state, time);
+    // 5. Decor Mats + Realistic Japanese Ceramic Serving Plate & Tasting/Discard Bowl
+    this._drawServingPlate(ctx, plate, state, upgrades, time);
     this._drawTastingBowl(ctx, bowl, state, time);
 
     // 6. Plated meats (resting neatly on ceramic dish)
     for (const item of state.plateItems) {
       if (state.draggingItem && state.draggingItem.uid === item.uid) continue;
-      this._drawMeatItem(ctx, item, false, state.showDonenessHint, time, false);
+      this._drawMeatItem(ctx, item, false, state.showDonenessHint, time, false, upgrades);
     }
 
     // 7. Meats sizzling on the grill
     for (const item of state.grillItems) {
       if (state.draggingItem && state.draggingItem.uid === item.uid) continue;
-      this._drawMeatItem(ctx, item, true, state.showDonenessHint, time, false);
+      this._drawMeatItem(ctx, item, true, state.showDonenessHint, time, false, upgrades);
     }
 
     // 8. Sizzling oil bubbles & seasoning splashes
@@ -146,7 +152,7 @@ export class GrillRenderer {
 
     // 9. Currently dragged meat (rendered lifted above everything with dynamic shadow)
     if (state.draggingItem) {
-      this._drawMeatItem(ctx, state.draggingItem, false, state.showDonenessHint, time, true);
+      this._drawMeatItem(ctx, state.draggingItem, false, state.showDonenessHint, time, true, upgrades);
     }
 
     // 10. Translucent grill smoke & floating Flash-style feedback popups
@@ -158,7 +164,7 @@ export class GrillRenderer {
     }
   }
 
-  _drawWoodBackground(ctx, w, h, grill) {
+  _drawWoodBackground(ctx, w, h, grill, upgrades, time) {
     if (this.assets.woodImg) {
       const img = this.assets.woodImg;
       const scale = Math.max(w / img.width, h / img.height);
@@ -170,27 +176,89 @@ export class GrillRenderer {
       ctx.fillRect(0, 0, w, h);
     }
 
-    // Moody warm Japanese izakaya table vignette
+    // Moody warm Japanese izakaya table vignette + stove ambient bounce light
+    const stoveLv = upgrades.stove || 1;
+    const decorLv = upgrades.decor || 1;
+    const pulse = 0.5 + 0.5 * Math.sin(time * 2.3);
+
     const vig = ctx.createRadialGradient(grill.x, grill.y, grill.r * 0.5, grill.x, grill.y, Math.max(w, h) * 0.85);
-    vig.addColorStop(0, 'rgba(255, 120, 40, 0.09)');
-    vig.addColorStop(0.45, 'rgba(18, 10, 5, 0.14)');
-    vig.addColorStop(1, 'rgba(8, 4, 2, 0.58)');
+    if (stoveLv >= 3) {
+      vig.addColorStop(0, `rgba(255, 148, 52, ${0.22 + pulse * 0.06})`);
+      vig.addColorStop(0.45, 'rgba(32, 16, 6, 0.14)');
+      vig.addColorStop(1, 'rgba(8, 4, 2, 0.54)');
+    } else if (stoveLv === 2) {
+      vig.addColorStop(0, `rgba(255, 128, 42, ${0.15 + pulse * 0.04})`);
+      vig.addColorStop(0.45, 'rgba(22, 12, 6, 0.14)');
+      vig.addColorStop(1, 'rgba(8, 4, 2, 0.56)');
+    } else {
+      vig.addColorStop(0, 'rgba(255, 120, 40, 0.09)');
+      vig.addColorStop(0.45, 'rgba(18, 10, 5, 0.14)');
+      vig.addColorStop(1, 'rgba(8, 4, 2, 0.58)');
+    }
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, w, h);
+
+    // Decor Lv.2+: Izakaya Red Lantern warm glow casting across upper corner of wooden table
+    if (decorLv >= 2) {
+      const lx = w * 0.14;
+      const ly = h * 0.08;
+      const lanternG = ctx.createRadialGradient(lx, ly, 8, lx, ly, Math.max(w, h) * 0.48);
+      if (decorLv >= 3) {
+        lanternG.addColorStop(0, `rgba(255, 186, 72, ${0.20 + pulse * 0.04})`);
+        lanternG.addColorStop(0.4, 'rgba(232, 86, 36, 0.10)');
+        lanternG.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      } else {
+        lanternG.addColorStop(0, `rgba(245, 78, 42, ${0.18 + pulse * 0.03})`);
+        lanternG.addColorStop(0.5, 'rgba(200, 48, 22, 0.07)');
+        lanternG.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      }
+      ctx.fillStyle = lanternG;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    // Decor Lv.3: Lucky gold koban charm resting discreetly on upper-right tabletop corner
+    if (decorLv >= 3) {
+      const cx = w - 34;
+      const cy = 28;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-0.22);
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 3;
+      const coinG = ctx.createLinearGradient(-14, -9, 14, 9);
+      coinG.addColorStop(0, '#ffe484');
+      coinG.addColorStop(0.5, '#d99b26');
+      coinG.addColorStop(1, '#fff0ad');
+      ctx.fillStyle = coinG;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 15, 9.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(130, 82, 12, 0.65)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.font = '700 8px "Noto Serif TC", serif';
+      ctx.fillStyle = '#6e4208';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('匠福', 0, 0.5);
+      ctx.restore();
+    }
   }
 
-  _drawCharcoalPit(ctx, grill, time) {
+  _drawCharcoalPit(ctx, grill, upgrades, time) {
     const { x, y, r } = grill;
+    const stoveLv = upgrades.stove || 1;
     const pulse = 0.5 + 0.5 * Math.sin(time * 2.3) * 0.7 + Math.sin(time * 5.1) * 0.15;
 
     ctx.save();
-    // Deep recessed outer drop shadow of the cast-iron shichirin grill
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.78)';
-    ctx.shadowBlur = 26;
+    // Deep recessed outer drop shadow of the shichirin grill (+ warm gold aura on Lv.3)
+    ctx.shadowColor = stoveLv >= 3 ? 'rgba(255, 145, 45, 0.34)' : 'rgba(0, 0, 0, 0.78)';
+    ctx.shadowBlur = stoveLv >= 3 ? 32 : 26;
     ctx.shadowOffsetY = 8;
     ctx.fillStyle = '#14110f';
     ctx.beginPath();
-    ctx.arc(x, y, r * 1.03, 0, Math.PI * 2);
+    ctx.arc(x, y, r * 1.035, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
@@ -205,51 +273,148 @@ export class GrillRenderer {
       ctx.drawImage(this.assets.charcoalImg, x - size * 0.5, y - size * 0.5, size, size);
     }
 
-    // Breathing molten ember heat glow in center (additive screen blend)
+    // Breathing molten ember heat glow in center (noticeably richer & wider at Lv.2 & Lv.3!)
     ctx.globalCompositeOperation = 'screen';
-    const emberGrad = ctx.createRadialGradient(x, y, r * 0.04, x, y, r * 0.76);
-    emberGrad.addColorStop(0, `rgba(255, 115, 25, ${0.26 + pulse * 0.16})`);
-    emberGrad.addColorStop(0.42, `rgba(235, 68, 12, ${0.14 + pulse * 0.10})`);
-    emberGrad.addColorStop(0.8, 'rgba(120, 20, 0, 0.03)');
-    emberGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    const glowR = stoveLv >= 3 ? r * 0.90 : stoveLv === 2 ? r * 0.84 : r * 0.76;
+    const emberGrad = ctx.createRadialGradient(x, y, r * 0.04, x, y, glowR);
+    if (stoveLv >= 3) {
+      // Lv.3 White-hot artisan Binchotan heart!
+      emberGrad.addColorStop(0, `rgba(255, 224, 140, ${0.42 + pulse * 0.18})`);
+      emberGrad.addColorStop(0.28, `rgba(255, 118, 28, ${0.34 + pulse * 0.14})`);
+      emberGrad.addColorStop(0.65, `rgba(220, 56, 10, ${0.18 + pulse * 0.08})`);
+      emberGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    } else if (stoveLv === 2) {
+      // Lv.2 Kishu Binchotan broad deep molten orange glow
+      emberGrad.addColorStop(0, `rgba(255, 152, 48, ${0.34 + pulse * 0.18})`);
+      emberGrad.addColorStop(0.46, `rgba(240, 76, 16, ${0.22 + pulse * 0.12})`);
+      emberGrad.addColorStop(0.82, 'rgba(145, 28, 4, 0.06)');
+      emberGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    } else {
+      emberGrad.addColorStop(0, `rgba(255, 115, 25, ${0.24 + pulse * 0.14})`);
+      emberGrad.addColorStop(0.42, `rgba(235, 68, 12, ${0.13 + pulse * 0.09})`);
+      emberGrad.addColorStop(0.8, 'rgba(120, 20, 0, 0.03)');
+      emberGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    }
     ctx.fillStyle = emberGrad;
     ctx.fillRect(x - r, y - r, r * 2, r * 2);
     ctx.restore();
 
-    // Subtle dashed warming-zone separator ring so players feel strong-fire center vs edge warm zone
+    // Subtle dashed warming-zone separator ring (gold tint on Lv.3 safe-warming zone!)
     ctx.save();
-    ctx.strokeStyle = `rgba(255, 165, 85, ${0.12 + pulse * 0.05})`;
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle =
+      stoveLv >= 3
+        ? `rgba(255, 215, 115, ${0.24 + pulse * 0.08})`
+        : `rgba(255, 165, 85, ${0.12 + pulse * 0.05})`;
+    ctx.lineWidth = stoveLv >= 3 ? 1.5 : 1.2;
     ctx.setLineDash([6, 8]);
     ctx.beginPath();
     ctx.arc(x, y, r * 0.55, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
 
-    // Outer forged cast-iron rim bevel
+    // Outer forged stove rim — DRAMATIC VISUAL UPGRADE across Lv.1 / Lv.2 / Lv.3!
     ctx.save();
+    const rimW = Math.max(9, r * 0.064);
     const rimGrad = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
-    rimGrad.addColorStop(0, '#5a534c');
-    rimGrad.addColorStop(0.3, '#2d2926');
-    rimGrad.addColorStop(0.7, '#1a1715');
-    rimGrad.addColorStop(1, '#4a433d');
-    ctx.strokeStyle = rimGrad;
-    ctx.lineWidth = Math.max(8, r * 0.058);
-    ctx.beginPath();
-    ctx.arc(x, y, r * 0.99, 0, Math.PI * 2);
-    ctx.stroke();
 
-    // Inner recessed heat-kissed metallic lip
-    ctx.strokeStyle = 'rgba(255, 150, 80, 0.18)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(x, y, r * 0.94, 0, Math.PI * 2);
-    ctx.stroke();
+    if (stoveLv === 1) {
+      // Lv.1 Matte dark cast-iron shichirin
+      rimGrad.addColorStop(0, '#5a534c');
+      rimGrad.addColorStop(0.3, '#2d2926');
+      rimGrad.addColorStop(0.7, '#1a1715');
+      rimGrad.addColorStop(1, '#4a433d');
+      ctx.strokeStyle = rimGrad;
+      ctx.lineWidth = rimW;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.99, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 150, 80, 0.18)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.94, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (stoveLv === 2) {
+      // Lv.2 Warm hammered bronze-copper forged rim + 8 brass rivets!
+      rimGrad.addColorStop(0, '#e3a06a');
+      rimGrad.addColorStop(0.26, '#9c5228');
+      rimGrad.addColorStop(0.55, '#592912');
+      rimGrad.addColorStop(0.82, '#c87642');
+      rimGrad.addColorStop(1, '#7a3b1a');
+      ctx.strokeStyle = rimGrad;
+      ctx.lineWidth = rimW * 1.08;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.99, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Inner bright copper highlight lip
+      ctx.strokeStyle = 'rgba(255, 206, 152, 0.52)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.945, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 8 forged hammered copper rivets around the collar
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+        const rx = x + Math.cos(a) * r * 0.99;
+        const ry = y + Math.sin(a) * r * 0.99;
+        ctx.fillStyle = '#f2be88';
+        ctx.beginPath();
+        ctx.arc(rx, ry, Math.max(2.1, rimW * 0.2), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(65, 24, 6, 0.7)';
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
+    } else {
+      // Lv.3 Artisan Black Lacquer & Double Brushed-Gold Trim Shichirin!
+      rimGrad.addColorStop(0, '#3a2c22');
+      rimGrad.addColorStop(0.35, '#17110d');
+      rimGrad.addColorStop(0.7, '#0d0907');
+      rimGrad.addColorStop(1, '#33251b');
+      ctx.strokeStyle = rimGrad;
+      ctx.lineWidth = rimW * 1.18;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.99, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Outer brushed-gold filigree ring
+      const goldGrad = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
+      goldGrad.addColorStop(0, '#fff2b2');
+      goldGrad.addColorStop(0.3, '#d99e30');
+      goldGrad.addColorStop(0.6, '#ffe082');
+      goldGrad.addColorStop(1, '#a87018');
+      ctx.strokeStyle = goldGrad;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 1.032, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Inner brushed-gold ring
+      ctx.strokeStyle = goldGrad;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.945, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 12 artisan gold studs inlaid along the obsidian lacquer rim
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const rx = x + Math.cos(a) * r * 0.99;
+        const ry = y + Math.sin(a) * r * 0.99;
+        ctx.fillStyle = '#ffdf85';
+        ctx.beginPath();
+        ctx.arc(rx, ry, Math.max(2.0, rimW * 0.17), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
     ctx.restore();
   }
 
-  _drawIronGrate(ctx, grill, time) {
+  _drawIronGrate(ctx, grill, upgrades, time) {
     const { x, y, r } = grill;
+    const grateLv = upgrades.grate || 1;
     const grateR = r * 0.915;
     const pulse = 0.5 + 0.5 * Math.sin(time * 2.3);
 
@@ -258,11 +423,11 @@ export class GrillRenderer {
     ctx.arc(x, y, grateR, 0, Math.PI * 2);
     ctx.clip();
 
-    const spacing = Math.max(15, Math.round(grateR * 0.115));
+    const spacing = grateLv >= 2 ? Math.max(13, Math.round(grateR * 0.095)) : Math.max(16, Math.round(grateR * 0.122));
 
     // Cast subtle wire shadow down onto charcoal pit
     ctx.strokeStyle = 'rgba(0, 0, 0, 0.52)';
-    ctx.lineWidth = 3.6;
+    ctx.lineWidth = grateLv >= 2 ? 3.0 : 3.6;
     for (let dy = -grateR; dy <= grateR; dy += spacing) {
       ctx.beginPath();
       ctx.moveTo(x - grateR, y + dy + 4);
@@ -270,68 +435,227 @@ export class GrillRenderer {
       ctx.stroke();
     }
 
-    // Thick structural crossbars (vertical support rods)
-    const crossOffsets = [-grateR * 0.44, 0, grateR * 0.44];
-    for (const dx of crossOffsets) {
-      ctx.strokeStyle = '#332f2c';
-      ctx.lineWidth = 4.2;
-      ctx.beginPath();
-      ctx.moveTo(x + dx, y - grateR);
-      ctx.lineTo(x + dx, y + grateR);
-      ctx.stroke();
+    if (grateLv === 1) {
+      // Lv.1 Classic dark steel bars + 3 vertical support rods
+      const crossOffsets = [-grateR * 0.44, 0, grateR * 0.44];
+      for (const dx of crossOffsets) {
+        ctx.strokeStyle = '#332f2c';
+        ctx.lineWidth = 4.2;
+        ctx.beginPath();
+        ctx.moveTo(x + dx, y - grateR);
+        ctx.lineTo(x + dx, y + grateR);
+        ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(185, 178, 170, 0.25)';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.moveTo(x + dx - 1, y - grateR);
-      ctx.lineTo(x + dx - 1, y + grateR);
-      ctx.stroke();
-    }
+        ctx.strokeStyle = 'rgba(185, 178, 170, 0.25)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(x + dx - 1, y - grateR);
+        ctx.lineTo(x + dx - 1, y + grateR);
+        ctx.stroke();
+      }
 
-    // Main horizontal stainless steel yakiniku bars with heat shimmer reflection
-    for (let dy = -grateR; dy <= grateR; dy += spacing) {
-      const py = y + dy;
-      const distNorm = Math.min(1, Math.abs(dy) / grateR);
-      // Center bars pick up warm ember glow from underneath
-      const heatTint = Math.max(0, 1 - distNorm * 1.45) * (0.28 + pulse * 0.14);
+      for (let dy = -grateR; dy <= grateR; dy += spacing) {
+        const py = y + dy;
+        const distNorm = Math.min(1, Math.abs(dy) / grateR);
+        const heatTint = Math.max(0, 1 - distNorm * 1.45) * (0.28 + pulse * 0.14);
 
-      ctx.strokeStyle = '#24211f';
-      ctx.lineWidth = 3.8;
-      ctx.beginPath();
-      ctx.moveTo(x - grateR, py);
-      ctx.lineTo(x + grateR, py);
-      ctx.stroke();
+        ctx.strokeStyle = '#24211f';
+        ctx.lineWidth = 3.8;
+        ctx.beginPath();
+        ctx.moveTo(x - grateR, py);
+        ctx.lineTo(x + grateR, py);
+        ctx.stroke();
 
-      // Brushed steel specular top glint
-      ctx.strokeStyle = `rgba(${200 + Math.round(heatTint * 55)}, ${188 + Math.round(heatTint * 15)}, ${175 - Math.round(heatTint * 60)}, 0.48)`;
-      ctx.lineWidth = 1.25;
-      ctx.beginPath();
-      ctx.moveTo(x - grateR, py - 0.9);
-      ctx.lineTo(x + grateR, py - 0.9);
-      ctx.stroke();
+        ctx.strokeStyle = `rgba(${200 + Math.round(heatTint * 55)}, ${188 + Math.round(heatTint * 15)}, ${175 - Math.round(heatTint * 60)}, 0.48)`;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(x - grateR, py - 0.9);
+        ctx.lineTo(x + grateR, py - 0.9);
+        ctx.stroke();
+      }
+    } else if (grateLv === 2) {
+      // Lv.2 Fine Polished Stainless-Steel Cross-Hatch Mesh (vertical + horizontal silver wires!)
+      const vSpacing = Math.round(spacing * 1.25);
+      for (let dx = -grateR; dx <= grateR; dx += vSpacing) {
+        ctx.strokeStyle = '#474a4f';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(x + dx, y - grateR);
+        ctx.lineTo(x + dx, y + grateR);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(235, 240, 248, 0.48)';
+        ctx.lineWidth = 0.95;
+        ctx.beginPath();
+        ctx.moveTo(x + dx - 0.7, y - grateR);
+        ctx.lineTo(x + dx - 0.7, y + grateR);
+        ctx.stroke();
+      }
+
+      for (let dy = -grateR; dy <= grateR; dy += spacing) {
+        const py = y + dy;
+        ctx.strokeStyle = '#3d4046';
+        ctx.lineWidth = 3.0;
+        ctx.beginPath();
+        ctx.moveTo(x - grateR, py);
+        ctx.lineTo(x + grateR, py);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(244, 247, 252, 0.66)';
+        ctx.lineWidth = 1.15;
+        ctx.beginPath();
+        ctx.moveTo(x - grateR, py - 0.8);
+        ctx.lineTo(x + grateR, py - 0.8);
+        ctx.stroke();
+      }
+    } else {
+      // Lv.3 Luxury Champagne-Gold Non-Stick Artisan Cross-Hatch Grate!
+      const vSpacing = Math.round(spacing * 1.2);
+      for (let dx = -grateR; dx <= grateR; dx += vSpacing) {
+        ctx.strokeStyle = '#5c4116';
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(x + dx, y - grateR);
+        ctx.lineTo(x + dx, y + grateR);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(255, 224, 138, 0.58)';
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.moveTo(x + dx - 0.7, y - grateR);
+        ctx.lineTo(x + dx - 0.7, y + grateR);
+        ctx.stroke();
+      }
+
+      for (let dy = -grateR; dy <= grateR; dy += spacing) {
+        const py = y + dy;
+        const distNorm = Math.min(1, Math.abs(dy) / grateR);
+        const glint = Math.max(0, 1 - distNorm * 1.2) * (0.25 + pulse * 0.15);
+
+        ctx.strokeStyle = '#5a3d10';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(x - grateR, py);
+        ctx.lineTo(x + grateR, py);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(255, ${Math.round(218 + glint * 28)}, ${Math.round(126 + glint * 35)}, 0.78)`;
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(x - grateR, py - 0.9);
+        ctx.lineTo(x + grateR, py - 0.9);
+        ctx.stroke();
+      }
     }
     ctx.restore();
 
-    // Outer stainless steel grate wire hoop
+    // Outer grate wire hoop (upgraded metallic sheen)
     ctx.save();
-    ctx.strokeStyle = '#6c6660';
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.arc(x, y, grateR, 0, Math.PI * 2);
-    ctx.stroke();
+    if (grateLv === 3) {
+      ctx.strokeStyle = '#d4a13b';
+      ctx.lineWidth = 3.8;
+      ctx.beginPath();
+      ctx.arc(x, y, grateR, 0, Math.PI * 2);
+      ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(235, 226, 214, 0.38)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(x, y, grateR - 1, -Math.PI * 0.85, Math.PI * 0.15);
-    ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 242, 185, 0.75)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.arc(x, y, grateR - 1.2, -Math.PI * 0.9, Math.PI * 0.2);
+      ctx.stroke();
+    } else if (grateLv === 2) {
+      ctx.strokeStyle = '#9aa1aa';
+      ctx.lineWidth = 3.6;
+      ctx.beginPath();
+      ctx.arc(x, y, grateR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(248, 250, 255, 0.65)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(x, y, grateR - 1.1, -Math.PI * 0.85, Math.PI * 0.18);
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = '#6c6660';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(x, y, grateR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(235, 226, 214, 0.38)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(x, y, grateR - 1, -Math.PI * 0.85, Math.PI * 0.15);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
-  _drawServingPlate(ctx, plate, state, time) {
+  _drawServingPlate(ctx, plate, state, upgrades, time) {
     const { x, y, w, h } = plate;
+    const decorLv = upgrades.decor || 1;
     const isDropHighlight =
       state.draggingItem && this.isInsidePlate(state.draggingItem.x, state.draggingItem.y, 24);
+
+    // Decor Lv.2: Woven Japanese Bamboo Mat (竹簾墊) underneath the ceramic dish!
+    if (decorLv === 2) {
+      ctx.save();
+      const mw = w * 1.12;
+      const mh = h * 1.12;
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetY = 5;
+      ctx.fillStyle = '#9d7c49';
+      ctx.beginPath();
+      ctx.roundRect(x - mw * 0.5, y - mh * 0.5, mw, mh, 8);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      const mw2 = w * 1.12;
+      const mh2 = h * 1.12;
+      ctx.beginPath();
+      ctx.roundRect(x - mw2 * 0.5, y - mh2 * 0.5, mw2, mh2, 8);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(68, 46, 18, 0.35)';
+      ctx.lineWidth = 1;
+      for (let sy = y - mh2 * 0.5 + 4; sy < y + mh2 * 0.5; sy += 6) {
+        ctx.beginPath();
+        ctx.moveTo(x - mw2 * 0.5, sy);
+        ctx.lineTo(x + mw2 * 0.5, sy);
+        ctx.stroke();
+      }
+      // Red cloth edge trim
+      ctx.strokeStyle = '#9e2b22';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(x - mw2 * 0.5 + 2, y - mh2 * 0.5 + 2, mw2 - 4, mh2 - 4);
+      ctx.restore();
+    } else if (decorLv >= 3) {
+      // Decor Lv.3: Prestigious Gold-Trimmed Black Lacquer Tray (金邊黑漆御膳盤)
+      ctx.save();
+      const tw = w * 1.14;
+      const th = h * 1.14;
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.68)';
+      ctx.shadowBlur = 16;
+      ctx.shadowOffsetY = 6;
+      const trayG = ctx.createLinearGradient(x - tw * 0.5, y - th * 0.5, x + tw * 0.5, y + th * 0.5);
+      trayG.addColorStop(0, '#2a1c14');
+      trayG.addColorStop(0.5, '#120b08');
+      trayG.addColorStop(1, '#261810');
+      ctx.fillStyle = trayG;
+      ctx.beginPath();
+      ctx.roundRect(x - tw * 0.5, y - th * 0.5, tw, th, 14);
+      ctx.fill();
+      ctx.strokeStyle = '#e6b84c';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 232, 152, 0.45)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(x - tw * 0.5 + 5, y - th * 0.5 + 5, tw - 10, th - 10, 10);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     ctx.save();
     // Subtle golden drop-target halo when dragging meat toward plate
@@ -421,18 +745,20 @@ export class GrillRenderer {
     ctx.arc(x, y, r * 0.94, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.font = '600 11px "Noto Sans TC", "PingFang TC", sans-serif';
+    ctx.font = '700 12px "Noto Sans TC", "PingFang TC", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = isDropHighlight ? '#ffcc80' : 'rgba(225, 210, 192, 0.65)';
-    ctx.fillText(isDropHighlight ? '吃掉/棄肉' : '試吃・棄肉', x, y);
+    ctx.fillStyle = isDropHighlight ? '#ff9e80' : 'rgba(225, 210, 192, 0.72)';
+    ctx.fillText(isDropHighlight ? '放開丟掉' : '丟掉', x, y);
     ctx.restore();
   }
 
-  _drawMeatItem(ctx, item, onGrill, showHint, time, isDragging) {
+  _drawMeatItem(ctx, item, onGrill, showHint, time, isDragging, upgrades = { stove: 1, grate: 1, decor: 1 }) {
     const ing = INGREDIENTS_BY_ID[item.ingredientId];
     const spriteSet = this.assets.ingredients[item.ingredientId];
     if (!ing || !spriteSet) return;
+    const stoveLv = upgrades.stove || 1;
+    const grateLv = upgrades.grate || 1;
 
     // Responsive meat scale based on grill radius (keeps proportions identical on phone & desktop!)
     const scaleFactor = (this.layout.grill.r / 192) * (item.onPlate ? 0.84 : 1.0);
@@ -443,23 +769,42 @@ export class GrillRenderer {
     const drawW = ing.width * scaleFactor * shrink;
     const drawH = ing.height * scaleFactor * shrink;
 
-    // Determine currently visible face & flip squash animation
+    // Determine currently visible face & 3D plump roll/flip animation (never collapses into a flat paper sheet!)
+    const isRoll = ing.flipStyle === 'roll';
     let visibleSide = item.faceUp;
+    let flipScaleX = 1;
     let flipScaleY = 1;
     let flipLift = 0;
+    let rollShiftY = 0;
+    let flipProgress = 0;
+    let thicknessPx = 0;
+
     if (item.flipAnim > 0) {
-      const p = 1 - item.flipAnim; // 0 -> 1
-      const cosVal = Math.cos(p * Math.PI);
-      flipScaleY = Math.max(0.08, Math.abs(cosVal));
-      flipLift = Math.sin(p * Math.PI) * 18;
-      // Midpoint swap visually
-      visibleSide = p < 0.5 ? 1 - item.faceUp : item.faceUp;
+      flipProgress = 1 - item.flipAnim; // 0 -> 1
+      const sinArc = Math.sin(flipProgress * Math.PI);
+      const absCos = Math.abs(Math.cos(flipProgress * Math.PI));
+
+      if (isRoll) {
+        // Cylindrical sausage roll: stays plump & round, lifts gently, rolls smoothly 180 degrees!
+        flipScaleY = 0.86 + 0.14 * absCos;
+        flipScaleX = 1.0 + sinArc * 0.04;
+        flipLift = sinArc * 13;
+        rollShiftY = Math.sin(flipProgress * Math.PI * 2) * 3.5;
+      } else {
+        // Thick 3D slab/dome flip: shows physical side thickness instead of flattening to paper!
+        flipScaleY = Math.max(0.26, absCos);
+        flipScaleX = 1.0 + sinArc * 0.05;
+        flipLift = sinArc * 19;
+        thicknessPx = sinArc * (ing.thickness || 10) * scaleFactor;
+      }
+
+      visibleSide = flipProgress < 0.5 ? 1 - item.faceUp : item.faceUp;
     }
 
     const cookVal = item.sides[visibleSide];
     const backCookVal = item.sides[1 - visibleSide];
 
-    // Compose pixel-accurate cooked meat + alpha-clipped sauces/seasonings onto scratch canvas
+    // Compose pixel-accurate cooked meat for the exact visible side (front *_raw vs back *_back!)
     const sw = spriteSet.w;
     const sh = spriteSet.h;
     if (this.scratch.width !== sw || this.scratch.height !== sh) {
@@ -469,8 +814,8 @@ export class GrillRenderer {
     const sctx = this.sctx;
     sctx.clearRect(0, 0, sw, sh);
 
-    // 1. Interpolate realistic Maillard cooking stages (0=raw, 1=med-rare, 2=well, 3=burnt)
-    const stages = spriteSet.stages;
+    // 1. Interpolate realistic Maillard cooking stages for the currently facing side (0=front, 1=back)
+    const stages = (spriteSet.faces && spriteSet.faces[visibleSide]) || spriteSet.stages;
     sctx.globalCompositeOperation = 'source-over';
     if (cookVal <= 50) {
       const t = Math.max(0, Math.min(1, cookVal / 50));
@@ -499,19 +844,80 @@ export class GrillRenderer {
     }
     sctx.globalAlpha = 1;
 
-    // 2. Render dynamic sauce glazes & sprinkled spices strictly clipped inside meat silhouette!
+    // 2. Render upgraded grate sear marks, stove meat luster & dynamic sauces strictly inside meat silhouette!
     sctx.save();
     sctx.globalCompositeOperation = 'source-atop';
 
-    // Natural hot oil specular sheen once meat heats up (>25%) and isn't totally ash-burnt
-    if (cookVal > 22 && cookVal < 135) {
-      const oilAlpha = Math.sin(Math.min(1, (cookVal - 22) / 110) * Math.PI) * 0.22 * ing.fatLevel;
-      const g = sctx.createRadialGradient(sw * 0.36, sh * 0.32, sw * 0.05, sw * 0.45, sh * 0.45, sw * 0.55);
-      g.addColorStop(0, `rgba(255, 240, 200, ${oilAlpha})`);
-      g.addColorStop(0.6, `rgba(255, 205, 140, ${oilAlpha * 0.35})`);
-      g.addColorStop(1, 'rgba(255, 200, 130, 0)');
+    // Grate Lv.2 & Lv.3: Crisp artisan diamond cross-hatch sear marks (職人菱格烤紋!)
+    if (grateLv >= 2 && cookVal > 30 && cookVal < 142) {
+      const searStrength = Math.min(1, (cookVal - 30) / 68) * (grateLv === 3 ? 0.56 : 0.40);
+      sctx.strokeStyle =
+        grateLv === 3
+          ? `rgba(54, 18, 4, ${searStrength})`
+          : `rgba(42, 16, 6, ${searStrength})`;
+      sctx.lineWidth = Math.max(2.6, sw * 0.018);
+      const step = Math.max(22, Math.round(sw * 0.145));
+      // Opposite diagonal cross lines intersecting the base sear marks -> crisp diamond grid!
+      for (let d = -sh; d < sw + sh; d += step) {
+        sctx.beginPath();
+        sctx.moveTo(d, sh);
+        sctx.lineTo(d + sh * 0.62, 0);
+        sctx.stroke();
+      }
+      // Subtle golden caramelized halo right beside diamond sear on Lv.3 gold grate
+      if (grateLv === 3) {
+        sctx.strokeStyle = `rgba(218, 124, 34, ${searStrength * 0.42})`;
+        sctx.lineWidth = Math.max(1.4, sw * 0.009);
+        for (let d = -sh; d < sw + sh; d += step) {
+          sctx.beginPath();
+          sctx.moveTo(d + 2.2, sh);
+          sctx.lineTo(d + sh * 0.62 + 2.2, 0);
+          sctx.stroke();
+        }
+      }
+    }
+
+    // Natural hot oil specular sheen — visibly richer, juicier & warmer as Stove / Grate upgrade!
+    if (cookVal > 20 && cookVal < 135) {
+      const heatCurve = Math.sin(Math.min(1, (cookVal - 20) / 112) * Math.PI);
+      const lusterBoost = stoveLv >= 3 ? 1.85 : stoveLv === 2 ? 1.4 : 1.0;
+      const oilAlpha = Math.min(0.48, heatCurve * 0.21 * (0.45 + 0.55 * ing.fatLevel) * lusterBoost);
+      const g = sctx.createRadialGradient(sw * 0.34, sh * 0.30, sw * 0.04, sw * 0.45, sh * 0.45, sw * 0.58);
+      g.addColorStop(0, `rgba(255, 244, 212, ${oilAlpha})`);
+      g.addColorStop(0.55, `rgba(255, 198, 118, ${oilAlpha * 0.42})`);
+      g.addColorStop(1, 'rgba(255, 190, 110, 0)');
       sctx.fillStyle = g;
       sctx.fillRect(0, 0, sw, sh);
+
+      // Lv.2+ Stove warm golden-amber caramelized lacquer kiss
+      if (stoveLv >= 2 && cookVal > 38) {
+        const glossRibbon = sctx.createLinearGradient(sw * 0.08, sh * 0.14, sw * 0.88, sh * 0.84);
+        const rAlpha = stoveLv >= 3 ? 0.30 : 0.16;
+        glossRibbon.addColorStop(0, 'rgba(255, 220, 150, 0)');
+        glossRibbon.addColorStop(0.32, `rgba(255, 232, 178, ${rAlpha * heatCurve})`);
+        glossRibbon.addColorStop(0.48, 'rgba(255, 210, 130, 0.03)');
+        glossRibbon.addColorStop(0.74, `rgba(255, 224, 156, ${rAlpha * 0.72 * heatCurve})`);
+        glossRibbon.addColorStop(1, 'rgba(255, 220, 150, 0)');
+        sctx.fillStyle = glossRibbon;
+        sctx.fillRect(0, 0, sw, sh);
+      }
+
+      // Lv.3 Stove or Lv.3 Gold Grate: Juicy glistening meat-juice star catchlights!
+      if ((stoveLv >= 3 || grateLv >= 3) && cookVal >= 44 && cookVal <= 122) {
+        const twinkle = 0.55 + 0.45 * Math.sin(time * 5.2 + item.seed);
+        for (let k = 0; k < 4; k++) {
+          const sx = (0.22 + seededRand(item.seed + k * 14.3) * 0.56) * sw;
+          const sy = (0.24 + seededRand(item.seed + k * 17.9) * 0.52) * sh;
+          const sr = (3.4 + (k % 2) * 1.8) * (0.75 + 0.25 * Math.sin(time * 4.5 + k * 2.1));
+          sctx.fillStyle = `rgba(255, 250, 220, ${0.72 * twinkle})`;
+          sctx.beginPath();
+          sctx.ellipse(sx, sy, sr, sr * 0.26, 0, 0, Math.PI * 2);
+          sctx.fill();
+          sctx.beginPath();
+          sctx.ellipse(sx, sy, sr * 0.26, sr, 0, 0, Math.PI * 2);
+          sctx.fill();
+        }
+      }
     }
 
     // Apply each brushed sauce & sprinkled seasoning without washing out photographic marbling!
@@ -619,31 +1025,77 @@ export class GrillRenderer {
         }
       }
     }
+    // Dynamic cylindrical rolling light sweep across sausage while rolling over!
+    if (isRoll && item.flipAnim > 0) {
+      const bandY = (0.15 + flipProgress * 0.7) * sh;
+      const rollGrad = sctx.createLinearGradient(0, 0, 0, sh);
+      const topStop = Math.max(0, (bandY - sh * 0.25) / sh);
+      const midStop = Math.max(0.02, Math.min(0.98, bandY / sh));
+      const botStop = Math.min(1, (bandY + sh * 0.25) / sh);
+      rollGrad.addColorStop(0, 'rgba(20, 6, 0, 0.22)');
+      rollGrad.addColorStop(topStop, 'rgba(255, 255, 255, 0)');
+      rollGrad.addColorStop(midStop, 'rgba(255, 244, 215, 0.28)');
+      rollGrad.addColorStop(botStop, 'rgba(255, 255, 255, 0)');
+      rollGrad.addColorStop(1, 'rgba(18, 5, 0, 0.28)');
+      sctx.fillStyle = rollGrad;
+      sctx.fillRect(0, 0, sw, sh);
+    }
+
     sctx.restore();
 
-    // 3. Draw onto main scene with realistic shadow, subtle sizzle tremble & drag lift
+    // 3. Draw onto main scene with realistic shadow, 3D flip thickness, subtle sizzle tremble & drag lift
     ctx.save();
     const sizzleJitter =
       onGrill && !isDragging && cookVal > 5 && cookVal < 138
         ? Math.sin(time * 38 + item.seed) * 0.45 * ing.fatLevel
         : 0;
-    const liftY = isDragging ? -14 : -flipLift;
+    const liftY = isDragging ? -14 : -flipLift + rollShiftY;
     const dragScale = isDragging ? 1.09 : 1.0;
 
     ctx.translate(item.x + sizzleJitter, item.y + liftY);
     ctx.rotate(item.angle);
-    ctx.scale(dragScale, dragScale * flipScaleY);
 
-    // Subtle brush-apply pop bounce
-    if (item.bounceAnim > 0) {
-      const b = 1 + Math.sin(item.bounceAnim * Math.PI) * 0.08;
-      ctx.scale(b, b);
+    // Bounce pop when seasoned or placed
+    const bounceMult = item.bounceAnim > 0 ? 1 + Math.sin(item.bounceAnim * Math.PI) * 0.08 : 1;
+
+    // 3D Extruded Meat Thickness Layer during thick-cut flip (pure GPU composite, 60 FPS on iOS/Android!)
+    if (thicknessPx > 1.2) {
+      if (this.sideScratch.width !== sw || this.sideScratch.height !== sh) {
+        this.sideScratch.width = sw;
+        this.sideScratch.height = sh;
+      }
+      const dctx = this.sidectx;
+      dctx.clearRect(0, 0, sw, sh);
+      dctx.globalCompositeOperation = 'source-over';
+      dctx.drawImage(this.scratch, 0, 0);
+      dctx.globalCompositeOperation = 'source-atop';
+      dctx.fillStyle = 'rgba(22, 9, 4, 0.44)';
+      dctx.fillRect(0, 0, sw, sh);
+      dctx.globalCompositeOperation = 'source-over';
+
+      const slices = 5;
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.48)';
+      ctx.shadowBlur = 16;
+      ctx.shadowOffsetY = flipLift * 0.55 + 6;
+      for (let sIdx = slices; sIdx >= 1; sIdx--) {
+        const dy = (sIdx / slices) * thicknessPx;
+        ctx.save();
+        ctx.translate(0, dy);
+        ctx.scale(dragScale * flipScaleX * bounceMult, dragScale * flipScaleY * bounceMult);
+        ctx.drawImage(this.sideScratch, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+        ctx.restore();
+        ctx.shadowColor = 'transparent';
+      }
+      ctx.restore();
     }
 
-    ctx.shadowColor = isDragging ? 'rgba(0, 0, 0, 0.62)' : 'rgba(0, 0, 0, 0.56)';
-    ctx.shadowBlur = isDragging ? 22 : 9;
+    ctx.scale(dragScale * flipScaleX * bounceMult, dragScale * flipScaleY * bounceMult);
+
+    ctx.shadowColor = isDragging ? 'rgba(0, 0, 0, 0.62)' : thicknessPx > 1.2 ? 'transparent' : 'rgba(0, 0, 0, 0.56)';
+    ctx.shadowBlur = isDragging ? 22 : item.flipAnim > 0 ? 15 : 9;
     ctx.shadowOffsetX = isDragging ? 6 : 2;
-    ctx.shadowOffsetY = isDragging ? 18 : 5;
+    ctx.shadowOffsetY = isDragging ? 18 : 5 + flipLift * 0.45;
 
     ctx.drawImage(this.scratch, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
     ctx.restore();

@@ -1,11 +1,19 @@
-// UI 串接、日式角色頭像與調料圖示渲染、手機拖曳/點擊控制與進度存檔
+// UI 串接、經營成本、職人商店確認彈窗與週轉金提醒、破產重來與手機觸控
 import {
+  INGREDIENTS,
   INGREDIENTS_BY_ID,
+  SEASONINGS,
   SEASONINGS_BY_ID,
+  EQUIPMENT_UPGRADES,
   DONENESS_BY_ID,
   STAGES,
+  STARTING_COINS,
+  createFreshSaveData,
   loadSaveData,
   saveGameData,
+  getCheapestUnlockedMeatCost,
+  getRecommendedWorkingCapital,
+  hasAffordableUpgrade,
 } from './config.js';
 import { AssetManager } from './assets.js';
 import { BBQAudioEngine } from './audio.js';
@@ -13,11 +21,16 @@ import { YakinikuGame } from './game.js';
 
 const $ = (id) => document.getElementById(id);
 
-const saveData = loadSaveData();
+let saveData = loadSaveData();
 const assets = new AssetManager();
 const audio = new BBQAudioEngine();
 let game = null;
 let gradeBannerTimer = null;
+let lockToastTimer = null;
+let currentShopTab = 'ingredients';
+let lockToastTargetTab = 'ingredients';
+let resetConfirmArmed = false;
+let pendingPurchase = null;
 
 // ---- Crisp Custom Inline SVG Icons for Classic Japanese Seasonings & Customer Portraits ----
 
@@ -78,17 +91,317 @@ function showScreen(screenId) {
 
 function openModal(modalId) {
   $(modalId).classList.remove('hidden');
+  if ((modalId === 'modal-shop' || modalId === 'modal-help') && game && game.running) {
+    game.setPaused(true);
+  }
 }
 
 function closeModal(modalId) {
   $(modalId).classList.add('hidden');
+  if (modalId === 'modal-confirm-buy') {
+    pendingPurchase = null;
+    return;
+  }
+  if (modalId === 'modal-help') {
+    if (game && game.running && $('modal-shop').classList.contains('hidden')) {
+      game.setPaused(false);
+    }
+    return;
+  }
+  if (modalId === 'modal-shop') {
+    resetConfirmArmed = false;
+    $('btn-reset-save').textContent = '重置存檔';
+    if (game && game.running) {
+      game.setPaused(false);
+      // If user deliberately spent down below cheapest meat while grill & plate are empty, trigger bankruptcy!
+      game.checkBankruptcy();
+    } else if (saveData.coins < getCheapestUnlockedMeatCost(saveData)) {
+      showBankruptcyModal({
+        remainingCoins: saveData.coins,
+        cheapestCost: getCheapestUnlockedMeatCost(saveData),
+        servedTotal: saveData.totalServedAllModes || 0,
+        bestStreak: saveData.endlessBestStreak || 0,
+        totalEarned: saveData.totalEarned || 0,
+      });
+    }
+  }
 }
 
 function refreshTitleStats() {
-  $('title-coins').textContent = `¥${saveData.totalCoins.toLocaleString()}`;
+  $('title-coins').textContent = `¥${saveData.coins.toLocaleString()}`;
   $('title-streak').textContent = `${saveData.endlessBestStreak}`;
   $('title-served').textContent = `${saveData.endlessServed}`;
+
+  const canBuy = hasAffordableUpgrade(saveData);
+  $('title-shop-badge').classList.toggle('hidden', !canBuy);
+  $('game-shop-dot').classList.toggle('hidden', !canBuy);
 }
+
+// ---- Locked Item Toast Prompt ----
+
+function showLockToast(tab, itemName, cost) {
+  audio.playLockedTap();
+  lockToastTargetTab = tab;
+  $('lock-toast-text').textContent = `🔒「${itemName}」尚未解鎖！請前往商店（¥${cost.toLocaleString()}）升級購入`;
+  $('lock-toast').classList.remove('hidden');
+
+  if (lockToastTimer) clearTimeout(lockToastTimer);
+  lockToastTimer = setTimeout(() => {
+    $('lock-toast').classList.add('hidden');
+  }, 3000);
+}
+
+// ---- Bankruptcy Game Over Flow ----
+
+function showBankruptcyModal(info) {
+  closeModal('modal-confirm-buy');
+  $('modal-shop').classList.add('hidden');
+  $('gameover-reason').textContent =
+    `目前僅剩 ¥${info.remainingCoins.toLocaleString()}，不足以進貨最便宜的肉品（¥${info.cheapestCost}），且烤網與出餐盤皆已無食材可供營業。`;
+  $('go-served').textContent = `${info.servedTotal} 位`;
+  $('go-earned').textContent = `¥${info.totalEarned.toLocaleString()}`;
+  $('go-streak').textContent = `${info.bestStreak}`;
+  openModal('modal-gameover');
+}
+
+function resetFullSaveData() {
+  const fresh = createFreshSaveData();
+  Object.keys(saveData).forEach((k) => delete saveData[k]);
+  Object.assign(saveData, fresh);
+  saveGameData(saveData);
+  syncSettingButtons();
+  audio.setSfxEnabled(saveData.sfxEnabled);
+  audio.setBgmEnabled(saveData.bgmEnabled);
+  if (game) {
+    game.setShowDonenessHint(saveData.showDonenessHint);
+    if (game.running) game.stopSession();
+  }
+  refreshTitleStats();
+}
+
+// ---- Shop Modal Rendering & Confirmation Dialog with Working Capital Advisory ----
+
+function openShop(tab = 'ingredients') {
+  audio.unlock();
+  currentShopTab = tab;
+  $('lock-toast').classList.add('hidden');
+  resetConfirmArmed = false;
+  $('btn-reset-save').textContent = '重置存檔';
+  renderShop();
+  openModal('modal-shop');
+}
+
+function requestPurchaseConfirm({ kind, title, actionLabel, itemLabel, cost, extraMeatId = null, onConfirm }) {
+  if (saveData.coins < cost) return;
+  audio.unlock();
+
+  const before = saveData.coins;
+  const after = before - cost;
+  const cheapestCost = getCheapestUnlockedMeatCost(saveData);
+  const recommendedReserve = getRecommendedWorkingCapital(saveData, extraMeatId);
+
+  $('confirm-buy-title').textContent = title;
+  $('confirm-buy-item').textContent = `${itemLabel}（-¥${cost.toLocaleString()}）`;
+  $('confirm-bal-before').textContent = `¥${before.toLocaleString()}`;
+  $('confirm-bal-after').textContent = `¥${after.toLocaleString()}`;
+  $('btn-confirm-buy-yes').textContent = actionLabel;
+
+  const alertEl = $('confirm-reserve-alert');
+  alertEl.classList.remove('safe', 'warn', 'danger');
+  if (after < cheapestCost) {
+    alertEl.classList.add('danger');
+    alertEl.textContent =
+      `🚨 週轉金危險提醒：${kind === 'upgrade' ? '升級' : '購入'}後僅剩 ¥${after.toLocaleString()}，低於最便宜進貨價（¥${cheapestCost}），若烤網無肉將直接破產歇業！強烈建議預留至少 ¥${recommendedReserve.toLocaleString()} 週轉金。`;
+  } else if (after < recommendedReserve) {
+    alertEl.classList.add('warn');
+    alertEl.textContent =
+      `⚠️ 週轉金提醒：${kind === 'upgrade' ? '升級' : '購入'}後將剩餘 ¥${after.toLocaleString()}，建議預留至少 ¥${recommendedReserve.toLocaleString()} 作為進貨週轉金，避免營業資金吃緊。如仍要進行可直接確認。`;
+  } else {
+    alertEl.classList.add('safe');
+    alertEl.textContent =
+      `✓ ${kind === 'upgrade' ? '升級' : '購入'}後將剩餘 ¥${after.toLocaleString()}，週轉金充裕（建議保留 ¥${recommendedReserve.toLocaleString()} 以上）。`;
+  }
+
+  pendingPurchase = onConfirm;
+  openModal('modal-confirm-buy');
+}
+
+function renderShop() {
+  $('shop-wallet-coins').textContent = `¥${saveData.coins.toLocaleString()}`;
+
+  document.querySelectorAll('.shop-tab').forEach((t) => {
+    t.classList.toggle('active', t.dataset.shopTab === currentShopTab);
+  });
+
+  const c = saveData.coins;
+  const canBuyIng = INGREDIENTS.some((i) => !saveData.unlockedIngredients.includes(i.id) && c >= i.unlockCost);
+  const canBuySeason = SEASONINGS.some((s) => !saveData.unlockedSeasonings.includes(s.id) && c >= s.unlockCost);
+  const canBuyEquip = ['stove', 'grate', 'decor'].some((k) => {
+    const next = EQUIPMENT_UPGRADES[k].levels.find((l) => l.level === (saveData.upgrades[k] || 1) + 1);
+    return next && c >= next.cost;
+  });
+
+  $('tab-dot-ingredients').classList.toggle('hidden', !canBuyIng);
+  $('tab-dot-seasonings').classList.toggle('hidden', !canBuySeason);
+  $('tab-dot-equipment').classList.toggle('hidden', !canBuyEquip);
+
+  const container = $('shop-content');
+  container.innerHTML = '';
+
+  if (currentShopTab === 'ingredients') {
+    for (const ing of INGREDIENTS) {
+      const owned = saveData.unlockedIngredients.includes(ing.id);
+      const affordable = c >= ing.unlockCost;
+      const row = document.createElement('div');
+      row.className = `shop-row${owned ? ' owned' : ''}`;
+      row.innerHTML = `
+        <img class="shop-thumb" src="${ing.sprite}" alt="${ing.name}" />
+        <div class="shop-info">
+          <div class="shop-info-top">
+            <strong>${ing.name}</strong>
+            <span class="shop-lv-pill">進貨 ¥${ing.cost} ・ 基準售價 ¥${ing.price}</span>
+          </div>
+          <div class="shop-sub">${ing.desc}</div>
+        </div>
+        ${
+          owned
+            ? `<span class="shop-owned-pill">✓ 已解鎖</span>`
+            : `<button class="shop-buy-btn" type="button" ${affordable ? '' : 'disabled'}>¥${ing.unlockCost.toLocaleString()} 購入</button>`
+        }
+      `;
+      if (!owned) {
+        row.querySelector('.shop-buy-btn').addEventListener('click', () => {
+          requestPurchaseConfirm({
+            kind: 'buy',
+            title: '確認購入嗎？',
+            actionLabel: '確認購入',
+            itemLabel: `解鎖肉類「${ing.name}」`,
+            cost: ing.unlockCost,
+            extraMeatId: ing.id,
+            onConfirm: () => buyIngredient(ing),
+          });
+        });
+      }
+      container.appendChild(row);
+    }
+  } else if (currentShopTab === 'seasonings') {
+    for (const s of SEASONINGS) {
+      const owned = saveData.unlockedSeasonings.includes(s.id);
+      const affordable = c >= s.unlockCost;
+      const row = document.createElement('div');
+      row.className = `shop-row${owned ? ' owned' : ''}`;
+      row.innerHTML = `
+        <div class="shop-icon-box">${getToolSvg(s.iconType)}</div>
+        <div class="shop-info">
+          <div class="shop-info-top">
+            <strong>${s.name}</strong>
+            ${s.bonusTip > 0 ? `<span class="shop-lv-pill">點單小費 +${Math.round(s.bonusTip * 100)}%</span>` : ''}
+          </div>
+          <div class="shop-sub">${s.desc}</div>
+        </div>
+        ${
+          owned
+            ? `<span class="shop-owned-pill">✓ 已解鎖</span>`
+            : `<button class="shop-buy-btn" type="button" ${affordable ? '' : 'disabled'}>¥${s.unlockCost.toLocaleString()} 購入</button>`
+        }
+      `;
+      if (!owned) {
+        row.querySelector('.shop-buy-btn').addEventListener('click', () => {
+          requestPurchaseConfirm({
+            kind: 'buy',
+            title: '確認購入嗎？',
+            actionLabel: '確認購入',
+            itemLabel: `解鎖調料「${s.name}」`,
+            cost: s.unlockCost,
+            onConfirm: () => buySeasoning(s),
+          });
+        });
+      }
+      container.appendChild(row);
+    }
+  } else {
+    const icons = { stove: '🔥', grate: '🕸️', decor: '🏮' };
+    for (const key of ['stove', 'grate', 'decor']) {
+      const cat = EQUIPMENT_UPGRADES[key];
+      const curLv = saveData.upgrades[key] || 1;
+      const curObj = cat.levels.find((l) => l.level === curLv);
+      const nextObj = cat.levels.find((l) => l.level === curLv + 1);
+      const isMax = !nextObj;
+      const affordable = nextObj && c >= nextObj.cost;
+
+      const row = document.createElement('div');
+      row.className = `shop-row${isMax ? ' owned' : ''}`;
+      row.innerHTML = `
+        <div class="shop-icon-box">${icons[key]}</div>
+        <div class="shop-info">
+          <div class="shop-info-top">
+            <strong>${isMax ? curObj.name : nextObj.name}</strong>
+            <span class="shop-lv-pill">Lv.${curLv} / 3</span>
+          </div>
+          <div class="shop-sub">${isMax ? curObj.desc : `目前：${curObj.name} → ${nextObj.desc}`}</div>
+          <div class="shop-visual-note">✨ 質感變化：${isMax ? curObj.visualNote : nextObj.visualNote}</div>
+        </div>
+        ${
+          isMax
+            ? `<span class="shop-owned-pill">★ 已滿級</span>`
+            : `<button class="shop-buy-btn" type="button" ${affordable ? '' : 'disabled'}>¥${nextObj.cost.toLocaleString()} 升級</button>`
+        }
+      `;
+      if (!isMax) {
+        row.querySelector('.shop-buy-btn').addEventListener('click', () => {
+          requestPurchaseConfirm({
+            kind: 'upgrade',
+            title: '確認升級嗎？',
+            actionLabel: '確認升級',
+            itemLabel: `升級「${nextObj.name}」（Lv.${nextObj.level}）`,
+            cost: nextObj.cost,
+            onConfirm: () => buyEquipment(key, nextObj),
+          });
+        });
+      }
+      container.appendChild(row);
+    }
+  }
+}
+
+function buyIngredient(ing) {
+  if (saveData.coins < ing.unlockCost || saveData.unlockedIngredients.includes(ing.id)) return;
+  saveData.coins -= ing.unlockCost;
+  saveData.unlockedIngredients.push(ing.id);
+  saveGameData(saveData);
+  audio.playPurchaseSuccess();
+  onProgressChanged();
+}
+
+function buySeasoning(s) {
+  if (saveData.coins < s.unlockCost || saveData.unlockedSeasonings.includes(s.id)) return;
+  saveData.coins -= s.unlockCost;
+  saveData.unlockedSeasonings.push(s.id);
+  saveGameData(saveData);
+  audio.playPurchaseSuccess();
+  onProgressChanged();
+}
+
+function buyEquipment(key, nextObj) {
+  if (saveData.coins < nextObj.cost) return;
+  saveData.coins -= nextObj.cost;
+  saveData.upgrades[key] = nextObj.level;
+  saveGameData(saveData);
+  audio.playPurchaseSuccess();
+  onProgressChanged();
+}
+
+function onProgressChanged() {
+  refreshTitleStats();
+  renderShop();
+  if (game && game.running) {
+    buildToolAndIngredientDocks();
+    updateActiveToolUI(game.activeTool);
+    game._notifyHUD();
+  }
+}
+
+// ---- Stage Selector ----
 
 function renderStageSelector() {
   const list = $('stage-list');
@@ -97,6 +410,7 @@ function renderStageSelector() {
   STAGES.forEach((stage, idx) => {
     const unlocked = stage.day <= saveData.unlockedDay;
     const stars = saveData.stageStars[stage.day] || 0;
+    const claimed = !!saveData.claimedStageBonuses[stage.day];
     const starText = unlocked
       ? `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}`
       : '🔒 未解鎖';
@@ -108,7 +422,7 @@ function renderStageSelector() {
       <div class="stage-item-main">
         <strong>Day ${stage.day}・${stage.title}</strong>
         <small>${stage.subtitle}（${stage.ordersCount} 位客人）</small>
-        <small style="color:#f4be55">${stage.unlockNote}</small>
+        <small style="color:#f4be55">${claimed ? '✓ 已領取首次過關獎金' : stage.rewardNote}</small>
       </div>
       <div class="stage-stars">${starText}</div>
     `;
@@ -123,13 +437,14 @@ function renderStageSelector() {
 // ---- Gameplay UI Builders ----
 
 function buildToolAndIngredientDocks() {
-  // 1. Tongs + Unlocked Classic Seasonings
+  // 1. Left Anchor Tongs Button + Fixed 3x2 Full-Name Seasoning Rack
   const sBar = $('seasoning-bar');
   sBar.innerHTML = '';
 
   const tongsBtn = document.createElement('button');
-  tongsBtn.className = 'tool-btn active';
+  tongsBtn.className = 'tool-btn tongs-anchor active';
   tongsBtn.dataset.toolId = 'tongs';
+  tongsBtn.type = 'button';
   tongsBtn.innerHTML = `<span class="tool-swatch">${getToolSvg('tongs')}</span><span>夾子</span>`;
   tongsBtn.addEventListener('click', () => {
     audio.unlock();
@@ -137,80 +452,62 @@ function buildToolAndIngredientDocks() {
   });
   sBar.appendChild(tongsBtn);
 
-  const unlockedSeasons = game.getUnlockedSeasonings();
-  for (const s of unlockedSeasons) {
+  const grid = document.createElement('div');
+  grid.className = 'seasoning-grid';
+
+  const unlockedSeasonIds = new Set(game.getUnlockedSeasonings().map((s) => s.id));
+  for (const s of SEASONINGS) {
+    const isUnlocked = unlockedSeasonIds.has(s.id);
     const btn = document.createElement('button');
-    btn.className = 'tool-btn';
+    btn.className = isUnlocked ? 'tool-btn' : 'tool-btn locked';
     btn.dataset.toolId = s.id;
-    btn.innerHTML = `<span class="tool-swatch">${getToolSvg(s.iconType)}</span><span>${s.short}</span>`;
+    btn.type = 'button';
+    btn.title = isUnlocked ? s.name : `前往商店以 ¥${s.unlockCost.toLocaleString()} 解鎖`;
+    btn.innerHTML = `<span class="tool-swatch">${getToolSvg(s.iconType)}</span><span>${s.short}${isUnlocked ? '' : '<span class="lock-mini">🔒</span>'}</span>`;
 
-    // Hybrid interaction: Tap to select tool OR drag directly onto any meat!
-    let startX = 0;
-    let startY = 0;
-    let draggingSeason = false;
-    const ghost = $('drag-season-ghost');
+    if (isUnlocked) {
+      btn.addEventListener('click', () => {
+        audio.unlock();
+        game.setActiveTool(game.activeTool === s.id ? 'tongs' : s.id);
+      });
+    } else {
+      btn.addEventListener('click', () => {
+        audio.unlock();
+        showLockToast('seasonings', s.name, s.unlockCost);
+      });
+    }
 
-    btn.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      audio.unlock();
-      startX = e.clientX;
-      startY = e.clientY;
-      draggingSeason = false;
-
-      const onMove = (me) => {
-        const dist = Math.hypot(me.clientX - startX, me.clientY - startY);
-        if (!draggingSeason && dist > 12) {
-          draggingSeason = true;
-          ghost.textContent = `${s.type === 'brush' ? '🖌️' : s.type === 'squeeze' ? '🍋' : '🧂'} ${s.short}`;
-          ghost.classList.remove('hidden');
-        }
-        if (draggingSeason) {
-          ghost.style.left = `${me.clientX}px`;
-          ghost.style.top = `${me.clientY}px`;
-        }
-      };
-
-      const onUp = (ue) => {
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onUp);
-        window.removeEventListener('pointercancel', onUp);
-        ghost.classList.add('hidden');
-
-        if (draggingSeason) {
-          game.applySeasoningAtClientPoint(s.id, ue.clientX, ue.clientY);
-        } else {
-          // Toggle active tool (tap again returns to Tongs)
-          game.setActiveTool(game.activeTool === s.id ? 'tongs' : s.id);
-        }
-      };
-
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onUp);
-      window.addEventListener('pointercancel', onUp);
-    });
-
-    sBar.appendChild(btn);
+    grid.appendChild(btn);
   }
+  sBar.appendChild(grid);
 
-  // 2. Chilled Ingredient Cards (Tap to drop onto grill OR drag upward directly onto exact spot!)
+  // 2. Chilled Ingredient Cards — displays wholesale cost for unlocked meats & unlock cost for locked meats
   const iBar = $('ingredient-bar');
   iBar.innerHTML = '';
 
-  const unlockedIngs = game.getUnlockedIngredients();
-  for (const ing of unlockedIngs) {
+  const unlockedIngIds = new Set(game.getUnlockedIngredients().map((i) => i.id));
+  for (const ing of INGREDIENTS) {
+    const isUnlocked = unlockedIngIds.has(ing.id);
+    const canAffordMeat = saveData.coins >= ing.cost;
     const card = document.createElement('div');
-    card.className = 'ing-card';
+    card.className = isUnlocked
+      ? `ing-card${canAffordMeat ? '' : ' unaffordable'}`
+      : 'ing-card locked';
+    card.dataset.ingId = ing.id;
     card.setAttribute('role', 'button');
     card.setAttribute('tabindex', '0');
-    card.title = `${ing.name} — ${ing.desc}`;
+    card.title = isUnlocked
+      ? `${ing.name}｜進貨成本 ¥${ing.cost} / 基準售價 ¥${ing.price} — ${ing.desc}`
+      : `尚未解鎖！前往商店以 ¥${ing.unlockCost.toLocaleString()} 購入`;
     card.innerHTML = `
       <img class="ing-thumb" src="${ing.sprite}" alt="${ing.name}" draggable="false" />
       <span class="ing-name">${ing.name}</span>
-      <span class="ing-price">¥${ing.price}</span>
+      <span class="ing-price ${isUnlocked ? 'cost-tag' : ''}">${isUnlocked ? `進貨¥${ing.cost}` : `🔒¥${ing.unlockCost.toLocaleString()}`}</span>
     `;
 
     let downX = 0;
     let downY = 0;
+    let downScrollLeft = 0;
     let startedDrag = false;
     let movedHoriz = false;
 
@@ -218,6 +515,7 @@ function buildToolAndIngredientDocks() {
       audio.unlock();
       downX = e.clientX;
       downY = e.clientY;
+      downScrollLeft = iBar.scrollLeft;
       startedDrag = false;
       movedHoriz = false;
       const isTouch = e.pointerType === 'touch';
@@ -225,13 +523,13 @@ function buildToolAndIngredientDocks() {
       const onMove = (me) => {
         const dx = me.clientX - downX;
         const dy = me.clientY - downY;
+        const scrollDelta = Math.abs(iBar.scrollLeft - downScrollLeft);
         if (!startedDrag && !movedHoriz) {
-          // On touch, allow horizontal scroll of tray; upward drag initiates meat placement!
-          if (isTouch && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+          if (scrollDelta > 4 || (isTouch && Math.abs(dx) > 10 && Math.abs(dx) >= Math.abs(dy))) {
             movedHoriz = true;
             return;
           }
-          if ((!isTouch && Math.hypot(dx, dy) > 8) || (isTouch && dy < -14)) {
+          if (isUnlocked && ((!isTouch && Math.hypot(dx, dy) > 8) || (isTouch && dy < -18 && Math.abs(dy) > Math.abs(dx) * 1.4))) {
             startedDrag = true;
             game.startTrayIngredientDrag(ing.id, me.clientX, me.clientY, isTouch);
           }
@@ -243,9 +541,13 @@ function buildToolAndIngredientDocks() {
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onUp);
 
-        if (!startedDrag && !movedHoriz) {
-          // Crisp single tap -> immediately drops sizzling meat onto an open grill spot!
-          game.spawnIngredientOnGrill(ing.id);
+        const scrollDelta = Math.abs(iBar.scrollLeft - downScrollLeft);
+        if (!startedDrag && !movedHoriz && scrollDelta <= 4) {
+          if (isUnlocked) {
+            game.spawnIngredientOnGrill(ing.id);
+          } else {
+            showLockToast('ingredients', ing.name, ing.unlockCost);
+          }
         }
       };
 
@@ -257,12 +559,24 @@ function buildToolAndIngredientDocks() {
     card.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        game.spawnIngredientOnGrill(ing.id);
+        if (isUnlocked) {
+          game.spawnIngredientOnGrill(ing.id);
+        } else {
+          showLockToast('ingredients', ing.name, ing.unlockCost);
+        }
       }
     });
 
     iBar.appendChild(card);
   }
+}
+
+function refreshIngredientAffordability() {
+  document.querySelectorAll('#ingredient-bar .ing-card:not(.locked)').forEach((card) => {
+    const ing = INGREDIENTS_BY_ID[card.dataset.ingId];
+    if (!ing) return;
+    card.classList.toggle('unaffordable', saveData.coins < ing.cost);
+  });
 }
 
 function updateActiveToolUI(toolId) {
@@ -271,66 +585,166 @@ function updateActiveToolUI(toolId) {
   });
 }
 
-function renderOrderUI(order, mood = 'normal', overrideSpeech = null) {
-  if (!order) return;
-  $('customer-avatar').innerHTML = getCustomerAvatarSvg(order.customer, mood);
-  $('customer-name').textContent = order.customer.name;
-  $('customer-role').textContent = order.customer.role;
-  $('customer-speech').textContent = overrideSpeech || order.greeting;
-
-  const container = $('order-items');
+function renderCustomerSlots(seats, matchInfo) {
+  const container = $('customer-slots');
+  if (!container) return;
+  const cols = Math.max(1, seats.length);
+  container.style.setProperty('--seat-cols', String(cols));
   container.innerHTML = '';
 
-  for (const req of order.items) {
-    const ing = INGREDIENTS_BY_ID[req.ingredientId];
-    const doneInfo = DONENESS_BY_ID[req.targetDoneness];
-    const card = document.createElement('div');
-    card.className = 'order-card';
+  const targetUid = matchInfo?.targetOrder?.uid || null;
+  const isReady = !!matchInfo?.ready;
+  const partialSet = new Set(matchInfo?.status === 'partial' ? matchInfo.matchedSeatIndices : []);
+  const narrow3 = cols >= 3 && window.innerWidth <= 480;
 
-    const seasonHtml =
-      req.seasonings.length === 0
-        ? `<span class="season-tag plain">原味不加料</span>`
-        : req.seasonings
-            .map((sId) => {
-              const s = SEASONINGS_BY_ID[sId];
-              const verb = s.type === 'brush' ? '刷' : s.type === 'squeeze' ? '擠' : '撒';
-              return `<span class="season-tag" style="border-color:${s.accent}">${verb}${s.short}</span>`;
-            })
-            .join('');
+  seats.forEach((order, seatIndex) => {
+    const slot = document.createElement('div');
+    slot.dataset.seatIndex = String(seatIndex);
 
-    card.innerHTML = `
-      <img class="order-card-thumb" src="${ing.sprite}" alt="${ing.name}" />
-      <div class="order-card-info">
-        <div class="order-card-top">
-          <span>${ing.name}</span>
-          <span class="doneness-tag" style="background:${doneInfo.color}">${doneInfo.label}</span>
-        </div>
-        <div class="order-seasonings">${seasonHtml}</div>
+    if (!order) {
+      slot.className = 'customer-slot is-empty';
+      slot.textContent = '候位中…';
+      container.appendChild(slot);
+      return;
+    }
+
+    if (order.state === 'reacting') {
+      slot.className = 'customer-slot is-reacting';
+      slot.innerHTML = `
+        <div class="slot-avatar">${getCustomerAvatarSvg(order.customer, order.mood)}</div>
+        <div class="slot-react-text ${order.mood === 'bad' ? 'bad' : ''}">${order.reactionText}</div>
+      `;
+      container.appendChild(slot);
+      return;
+    }
+
+    const isAutoTarget = isReady && order.uid === targetUid;
+    const isPartial = partialSet.has(seatIndex);
+    const pct = order.hasTimer ? Math.max(0, Math.min(100, (order.timeLeft / order.maxTime) * 100)) : 100;
+    const timeState = !order.hasTimer ? '' : pct <= 25 ? 'danger' : pct <= 50 ? 'warn' : '';
+    const isUrgent = order.hasTimer && pct <= 22 && !isAutoTarget;
+
+    slot.className = `customer-slot${isAutoTarget ? ' is-auto-target' : isPartial ? ' is-partial' : ''}${isUrgent ? ' is-urgent' : ''}`;
+
+    const shortName = narrow3 ? order.customer.name.replace(/(先生|阿姨|主廚)$/, '') : order.customer.name;
+    const timerBadgeHtml = order.hasTimer
+      ? `<span class="slot-time-text ${timeState}" data-timer-text="${seatIndex}">${Math.ceil(order.timeLeft)}s</span>`
+      : '';
+    const readyBadgeHtml = isAutoTarget ? `<span class="slot-badge-ready">可上菜</span>` : '';
+    const timerBarHtml = order.hasTimer
+      ? `<div class="slot-timer-wrap"><div class="slot-timer-bar ${timeState}" data-timer-bar="${seatIndex}" style="width:${pct.toFixed(1)}%"></div></div>`
+      : '';
+
+    const reqsHtml = order.items
+      .map((req) => {
+        const ing = INGREDIENTS_BY_ID[req.ingredientId];
+        const doneInfo = DONENESS_BY_ID[req.targetDoneness];
+        const seasonsHtml =
+          req.seasonings.length === 0
+            ? `<span class="season-tag plain">原味</span>`
+            : req.seasonings
+                .map((sId) => {
+                  const s = SEASONINGS_BY_ID[sId];
+                  const verb = s.type === 'brush' ? '刷' : s.type === 'squeeze' ? '擠' : '撒';
+                  return `<span class="season-tag" style="border-color:${s.accent}">${verb}${s.short}</span>`;
+                })
+                .join('');
+        return `
+          <div class="slot-req-row">
+            <div class="slot-req-main">
+              <img class="slot-req-thumb" src="${ing.sprite}" alt="${ing.name}" />
+              <span class="slot-req-name">${ing.name}</span>
+              <span class="doneness-tag" style="background:${doneInfo.color}">${doneInfo.short}</span>
+            </div>
+            <div class="slot-seasons">${seasonsHtml}</div>
+          </div>
+        `;
+      })
+      .join('');
+
+    slot.innerHTML = `
+      <div class="slot-head">
+        <div class="slot-avatar">${getCustomerAvatarSvg(order.customer, 'normal')}</div>
+        <span class="slot-name">${shortName}</span>
+        ${readyBadgeHtml || timerBadgeHtml}
       </div>
+      ${timerBarHtml}
+      <div class="slot-reqs">${reqsHtml}</div>
     `;
-    container.appendChild(card);
-  }
+
+    // Clicking a completely matched customer card directly serves them!
+    slot.addEventListener('click', () => {
+      if (!game || !game.running) return;
+      const check = game.getPlateMatchInfo(seatIndex);
+      if (check.ready && check.targetOrder && check.targetOrder.seatIndex === seatIndex) {
+        game.servePlate(seatIndex);
+      }
+    });
+
+    container.appendChild(slot);
+  });
+}
+
+function updateCustomerTimersUI(seats) {
+  seats.forEach((order, seatIndex) => {
+    if (!order || order.state !== 'waiting' || !order.hasTimer) return;
+    const pct = Math.max(0, Math.min(100, (order.timeLeft / order.maxTime) * 100));
+    const state = pct <= 25 ? 'danger' : pct <= 50 ? 'warn' : '';
+
+    const bar = document.querySelector(`[data-timer-bar="${seatIndex}"]`);
+    if (bar) {
+      bar.style.width = `${pct.toFixed(1)}%`;
+      bar.classList.toggle('warn', state === 'warn');
+      bar.classList.toggle('danger', state === 'danger');
+    }
+
+    const txt = document.querySelector(`[data-timer-text="${seatIndex}"]`);
+    if (txt) {
+      txt.textContent = `${Math.ceil(order.timeLeft)}s`;
+      txt.classList.toggle('warn', state === 'warn');
+      txt.classList.toggle('danger', state === 'danger');
+    }
+
+    const slotEl = document.querySelector(`.customer-slot[data-seat-index="${seatIndex}"]`);
+    if (slotEl && !slotEl.classList.contains('is-auto-target')) {
+      slotEl.classList.toggle('is-urgent', pct <= 22);
+    }
+  });
 }
 
 function updateHUD(hud) {
   const narrow = window.innerWidth <= 480;
   if (hud.mode === 'mission') {
     $('hud-mode-label').textContent = narrow ? `Day ${hud.day}` : `Day ${hud.day} ${hud.stageTitle}`;
-    $('hud-progress').textContent = `${Math.min(hud.orderIndex, hud.totalOrders)}/${hud.totalOrders}客`;
+    $('hud-progress').textContent = `${hud.resolvedOrders}/${hud.totalOrders}客`;
   } else {
     $('hud-mode-label').textContent = narrow ? '♾️ 無限' : '♾️ 無限模式';
     $('hud-progress').textContent = narrow ? `${hud.servedCount}位` : `已招待 ${hud.servedCount} 位`;
   }
 
-  $('hud-coins').textContent = `¥${hud.sessionCoins.toLocaleString()}`;
+  $('hud-coins').textContent = `¥${saveData.coins.toLocaleString()}`;
   $('hud-streak').textContent = `${hud.streak}`;
 
   const serveBtn = $('btn-serve');
   const clearBtn = $('btn-clear-plate');
-  $('serve-count').textContent = `${hud.plateCount}/${hud.requiredCount}`;
-  serveBtn.disabled = hud.plateCount === 0;
-  serveBtn.classList.toggle('ready-pulse', hud.plateCount > 0 && hud.plateCount >= hud.requiredCount);
+  const match = hud.match || { ready: false, label: '端給客人', subLabel: '' };
+
+  $('serve-label').textContent = match.label;
+  const countEl = $('serve-count');
+  if (match.subLabel) {
+    countEl.textContent = match.subLabel;
+    countEl.classList.remove('hidden');
+  } else {
+    countEl.classList.add('hidden');
+  }
+
+  serveBtn.disabled = !match.ready;
+  serveBtn.classList.toggle('ready-pulse', !!match.ready);
   clearBtn.classList.toggle('hidden', hud.plateCount === 0);
+
+  const canBuy = hasAffordableUpgrade(saveData);
+  $('game-shop-dot').classList.toggle('hidden', !canBuy);
+  refreshIngredientAffordability();
 }
 
 function positionPlateControls(layout) {
@@ -359,19 +773,26 @@ function showGradeBanner(evaluation) {
 function startGameplay(mode, stageIndex = 0) {
   showScreen('screen-game');
   $('grade-banner').classList.add('hidden');
+  $('lock-toast').classList.add('hidden');
   game.startSession(mode, stageIndex);
   buildToolAndIngredientDocks();
-  // Ensure accurate sizing once layout flex settles
   requestAnimationFrame(() => game.resize());
 }
 
 function handleStageComplete(summary) {
   const { stage, avgScore, stars, coins, served } = summary;
 
-  // Persist stars, coins, and unlock next Day
-  saveData.totalCoins += coins;
   const prevStars = saveData.stageStars[stage.day] || 0;
   if (stars > prevStars) saveData.stageStars[stage.day] = stars;
+
+  let bonusAwarded = 0;
+  if (stars >= 1 && !saveData.claimedStageBonuses[stage.day]) {
+    saveData.claimedStageBonuses[stage.day] = true;
+    bonusAwarded = stage.clearBonus;
+    saveData.coins += bonusAwarded;
+    saveData.totalEarned += bonusAwarded;
+  }
+
   let unlockedNext = false;
   if (stars >= 1 && stage.day < STAGES.length && saveData.unlockedDay <= stage.day) {
     saveData.unlockedDay = stage.day + 1;
@@ -383,19 +804,18 @@ function handleStageComplete(summary) {
   $('clear-stage-title').textContent = `Day ${stage.day}・${stage.title}`;
   $('clear-stars').textContent = `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}`;
   $('clear-avg-score').textContent = `${avgScore} 分`;
-  $('clear-coins').textContent = `¥${coins.toLocaleString()}`;
-  $('clear-served').textContent = `${served} 位`;
+  $('clear-coins').textContent = `¥${(coins + bonusAwarded).toLocaleString()}`;
+  $('clear-served').textContent = summary.timeouts > 0 ? `${served} 位（棄單 ${summary.timeouts}）` : `${served} 位`;
 
   const unlockBox = $('clear-unlock-box');
-  if (unlockedNext) {
-    const nextStage = STAGES[stage.day];
-    unlockBox.textContent = `🎉 解鎖 Day ${nextStage.day}「${nextStage.title}」：${nextStage.unlockNote}`;
+  if (bonusAwarded > 0) {
+    unlockBox.textContent = `🎉 獲得首次過關獎金 +¥${bonusAwarded.toLocaleString()}！${unlockedNext ? `並解鎖 Day ${stage.day + 1}！` : ''}快去商店採購新肉品或升級爐具吧！`;
     unlockBox.classList.remove('hidden');
   } else if (stage.day === STAGES.length && stars >= 1) {
-    unlockBox.textContent = '🏆 恭喜獲得炭火燒肉職人認證！隨時可以重溫關卡或暢玩無限模式！';
+    unlockBox.textContent = '🏆 恭喜獲得炭火燒肉職人認證！去商店把所有極上食材與金邊七輪集滿吧！';
     unlockBox.classList.remove('hidden');
   } else if (stars === 0) {
-    unlockBox.textContent = '再多注意雙面翻面與指定醬料，就能順利過關解鎖下一天喔！';
+    unlockBox.textContent = '再多注意雙面翻面與指定醬料，就能順利過關領取獎金喔！';
     unlockBox.classList.remove('hidden');
   } else {
     unlockBox.classList.add('hidden');
@@ -407,6 +827,12 @@ function handleStageComplete(summary) {
   nextBtn.onclick = () => {
     closeModal('modal-stage-clear');
     startGameplay('mission', stage.day);
+  };
+
+  $('btn-clear-shop').onclick = () => {
+    closeModal('modal-stage-clear');
+    showScreen('screen-title');
+    openShop('ingredients');
   };
 
   $('btn-clear-replay').onclick = () => {
@@ -442,32 +868,54 @@ async function init() {
     $('loading-bar').style.width = `${Math.max(10, Math.round(progress * 100))}%`;
   });
 
-  game = new YakinikuGame($('grill-canvas'), assets, audio, {
+  game = new YakinikuGame($('grill-canvas'), assets, audio, saveData, {
     onToolChange: updateActiveToolUI,
     onHUDUpdate: updateHUD,
     onLayoutUpdate: positionPlateControls,
-    onOrderChange: (order) => renderOrderUI(order, 'normal'),
-    onOrderEvaluated: (evaluation, order) => {
-      const mood = evaluation.score >= 75 ? 'happy' : evaluation.score < 55 ? 'bad' : 'normal';
-      renderOrderUI(order, mood, evaluation.reaction);
+    onSeatsUpdate: renderCustomerSlots,
+    onTimersTick: updateCustomerTimersUI,
+    onCustomerTimeout: (order) => {
+      showGradeBanner({
+        title: `${order.customer.name} 棄單離開了…`,
+        score: 0,
+        earnedCoins: 0,
+        notes: ['等待超時，升級裝潢可延長耐心時間'],
+      });
+    },
+    onCoinsChanged: () => {
+      saveGameData(saveData);
+      refreshTitleStats();
+      refreshIngredientAffordability();
+    },
+    onOrderEvaluated: (evaluation) => {
       showGradeBanner(evaluation);
 
-      // Persist Endless Mode progress continuously after every satisfied guest!
+      saveData.coins += evaluation.earnedCoins;
+      saveData.totalEarned += evaluation.earnedCoins;
+      saveData.totalServedAllModes = (saveData.totalServedAllModes || 0) + 1;
       if (game.mode === 'endless') {
-        saveData.totalCoins += evaluation.earnedCoins;
         saveData.endlessServed += 1;
         if (game.bestSessionStreak > saveData.endlessBestStreak) {
           saveData.endlessBestStreak = game.bestSessionStreak;
         }
-        if (game.sessionCoins > saveData.endlessBestEarnings) {
-          saveData.endlessBestEarnings = game.sessionCoins;
-        }
-        saveGameData(saveData);
-        refreshTitleStats();
       }
+      saveGameData(saveData);
+      refreshTitleStats();
     },
     onStageComplete: handleStageComplete,
+    onBankrupt: showBankruptcyModal,
   });
+
+  // Automatically re-fit canvas whenever multi-customer counter strip height changes!
+  if (typeof ResizeObserver !== 'undefined') {
+    const stageWrap = document.querySelector('.stage-wrap');
+    if (stageWrap) {
+      const ro = new ResizeObserver(() => {
+        if (game && game.running) game.resize();
+      });
+      ro.observe(stageWrap);
+    }
+  }
 
   game.setShowDonenessHint(saveData.showDonenessHint);
 
@@ -481,6 +929,43 @@ async function init() {
   $('btn-mode-endless').addEventListener('click', () => {
     audio.unlock();
     startGameplay('endless', 0);
+  });
+
+  $('btn-title-shop').addEventListener('click', () => openShop('ingredients'));
+  $('btn-game-shop').addEventListener('click', () => openShop('ingredients'));
+  $('btn-lock-go-shop').addEventListener('click', () => openShop(lockToastTargetTab));
+
+  $('btn-confirm-buy-yes').addEventListener('click', () => {
+    const fn = pendingPurchase;
+    closeModal('modal-confirm-buy');
+    if (fn) fn();
+  });
+
+  $('btn-gameover-restart').addEventListener('click', () => {
+    audio.unlock();
+    resetFullSaveData();
+    closeModal('modal-gameover');
+    showScreen('screen-title');
+  });
+
+  document.querySelectorAll('.shop-tab').forEach((tabBtn) => {
+    tabBtn.addEventListener('click', () => {
+      currentShopTab = tabBtn.dataset.shopTab;
+      renderShop();
+    });
+  });
+
+  $('btn-reset-save').addEventListener('click', () => {
+    if (!resetConfirmArmed) {
+      resetConfirmArmed = true;
+      $('btn-reset-save').textContent = '再點一次確認重置！';
+      return;
+    }
+    resetFullSaveData();
+    resetConfirmArmed = false;
+    $('btn-reset-save').textContent = `已重置（創業金 ¥${STARTING_COINS}）`;
+    closeModal('modal-shop');
+    showScreen('screen-title');
   });
 
   $('btn-home').addEventListener('click', () => {
@@ -529,10 +1014,14 @@ async function init() {
     }
   });
   window.addEventListener('orientationchange', () => {
-    setTimeout(() => game && game.resize(), 120);
+    setTimeout(() => {
+      if (game) {
+        game.resize();
+        if (game.running) game._notifyHUD();
+      }
+    }, 120);
   });
 
-  // Short cozy transition from loading to title screen
   setTimeout(() => {
     showScreen('screen-title');
   }, 240);

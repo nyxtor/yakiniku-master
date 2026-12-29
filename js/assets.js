@@ -306,6 +306,23 @@ function buildMaskCanvas(baseCanvas) {
   return c;
 }
 
+// Build all 4 Maillard cooking stages + darkened 3D side-thickness canvas for a single face image
+function buildFaceStages(img, w, h, cookProfile) {
+  const stage0 = document.createElement('canvas');
+  stage0.width = w;
+  stage0.height = h;
+  const s0ctx = stage0.getContext('2d', { willReadFrequently: true });
+  s0ctx.drawImage(img, 0, 0, w, h);
+
+  const rawData = s0ctx.getImageData(0, 0, w, h).data;
+  const edgeMap = computeEdgeMap(rawData, w, h);
+
+  const stage1 = generateCookedStage(stage0, edgeMap, cookProfile, 1);
+  const stage2 = generateCookedStage(stage0, edgeMap, cookProfile, 2);
+  const stage3 = generateCookedStage(stage0, edgeMap, cookProfile, 3);
+  return [stage0, stage1, stage2, stage3];
+}
+
 export class AssetManager {
   constructor() {
     this.ingredients = {};
@@ -316,7 +333,7 @@ export class AssetManager {
   }
 
   async loadAll(onProgress) {
-    const total = INGREDIENTS.length + 3;
+    const total = INGREDIENTS.length * 2 + 3;
     let loaded = 0;
     const tick = () => {
       loaded++;
@@ -335,35 +352,29 @@ export class AssetManager {
 
     await Promise.all(
       INGREDIENTS.map(async (ing) => {
-        const img = await loadImage(ing.sprite);
-        // Normalize sprite canvas resolution for crisp Retina rendering & fast cooking precompute
+        const [frontImg, backImg] = await Promise.all([
+          loadImage(ing.sprite).then((i) => { tick(); return i; }),
+          loadImage(ing.spriteBack || ing.sprite).then((i) => { tick(); return i; }),
+        ]);
+
         const maxDim = 260;
-        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-        const w = Math.max(48, Math.round(img.width * scale));
-        const h = Math.max(48, Math.round(img.height * scale));
+        const scale = Math.min(1, maxDim / Math.max(frontImg.width, frontImg.height));
+        const w = Math.max(48, Math.round(frontImg.width * scale));
+        const h = Math.max(48, Math.round(frontImg.height * scale));
 
-        const stage0 = document.createElement('canvas');
-        stage0.width = w;
-        stage0.height = h;
-        const s0ctx = stage0.getContext('2d', { willReadFrequently: true });
-        s0ctx.drawImage(img, 0, 0, w, h);
-
-        const rawData = s0ctx.getImageData(0, 0, w, h).data;
-        const edgeMap = computeEdgeMap(rawData, w, h);
-
-        const stage1 = generateCookedStage(stage0, edgeMap, ing.cookProfile, 1);
-        const stage2 = generateCookedStage(stage0, edgeMap, ing.cookProfile, 2);
-        const stage3 = generateCookedStage(stage0, edgeMap, ing.cookProfile, 3);
-        const mask = buildMaskCanvas(stage0);
+        const frontStages = buildFaceStages(frontImg, w, h, ing.cookProfile);
+        const backStages = buildFaceStages(backImg, w, h, ing.cookProfile);
+        const mask = buildMaskCanvas(frontStages[0]);
 
         this.ingredients[ing.id] = {
-          rawImg: img,
+          rawImg: frontImg,
+          backImg,
           w,
           h,
-          stages: [stage0, stage1, stage2, stage3],
+          stages: frontStages,
+          faces: [frontStages, backStages],
           mask,
         };
-        tick();
       })
     );
 

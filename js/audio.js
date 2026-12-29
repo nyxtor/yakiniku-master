@@ -27,8 +27,15 @@ export class BBQAudioEngine {
     this.fatRatio = 0.5;
     this.crackleTimer = 0;
     this.sputterTimer = 0;
-    this.bgmTimer = 0;
+
+    // Sample-accurate upbeat BGM step sequencer (~118 BPM, 64-step 8-bar Japanese izakaya groove)
+    this.bgmNextNoteTime = 0;
     this.bgmStep = 0;
+    this.bgmStepDur = 60 / 118 / 2; // 8th-note duration (~0.254s)
+  }
+
+  _midiToFreq(midi) {
+    return 440 * Math.pow(2, (midi - 69) / 12);
   }
 
   unlock() {
@@ -46,7 +53,7 @@ export class BBQAudioEngine {
       this.sfxGain.connect(this.masterGain);
 
       this.bgmGain = this.ctx.createGain();
-      this.bgmGain.gain.value = this.bgmEnabled ? 0.22 : 0.0;
+      this.bgmGain.gain.value = this.bgmEnabled ? 0.28 : 0.0;
       this.bgmGain.connect(this.masterGain);
 
       this._createNoiseBuffers();
@@ -69,7 +76,10 @@ export class BBQAudioEngine {
   setBgmEnabled(enabled) {
     this.bgmEnabled = enabled;
     if (this.bgmGain && this.ctx) {
-      this.bgmGain.gain.setTargetAtTime(enabled ? 0.22 : 0.0, this.ctx.currentTime, 0.15);
+      this.bgmGain.gain.setTargetAtTime(enabled ? 0.28 : 0.0, this.ctx.currentTime, 0.12);
+      if (enabled) {
+        this.bgmNextNoteTime = this.ctx.currentTime + 0.06;
+      }
     }
   }
 
@@ -78,8 +88,13 @@ export class BBQAudioEngine {
     if (this.charcoalGain && this.ctx) {
       this.charcoalGain.gain.setTargetAtTime(active ? 0.16 : 0.0, this.ctx.currentTime, 0.35);
     }
+    if (active && this.ctx) {
+      this.bgmStep = 0;
+      this.bgmNextNoteTime = this.ctx.currentTime + 0.12;
+    }
     if (!active && this.sizzleHighGain && this.ctx) {
       this.targetSizzle = 0;
+      this.bgmNextNoteTime = 0;
       this.sizzleHighGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.2);
       this.sizzleMidGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.2);
     }
@@ -218,12 +233,19 @@ export class BBQAudioEngine {
       }
     }
 
-    // Gentle cozy Japanese izakaya ambient BGM (pentatonic warm plucks)
+    // Sample-accurate upbeat Japanese izakaya / Flash cooking game BGM scheduler
     if (this.bgmEnabled && this.grillActive) {
-      this.bgmTimer -= dt;
-      if (this.bgmTimer <= 0) {
-        this._playBgmNote();
-        this.bgmTimer = 1.15 + Math.random() * 1.35;
+      const now = this.ctx.currentTime;
+      if (this.bgmNextNoteTime < now - 0.2 || this.bgmNextNoteTime === 0) {
+        this.bgmNextNoteTime = now + 0.05;
+      }
+      while (this.bgmNextNoteTime < now + 0.14) {
+        const isOffbeat = this.bgmStep % 2 === 1;
+        // Subtle cheerful swing bounce on offbeats
+        const swingOffset = isOffbeat ? 0.015 : 0;
+        this._scheduleBgmStep(this.bgmStep, this.bgmNextNoteTime + swingOffset);
+        this.bgmStep = (this.bgmStep + 1) % 64;
+        this.bgmNextNoteTime += this.bgmStepDur;
       }
     }
   }
@@ -548,6 +570,72 @@ export class BBQAudioEngine {
     });
   }
 
+  // Locked item gentle wooden knock
+  playLockedTap() {
+    this.unlock();
+    if (!this.initialized || !this.sfxEnabled) return;
+    const now = this.ctx.currentTime;
+    [320, 240].forEach((freq, i) => {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      const t = now + i * 0.065;
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.72, t + 0.055);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.09, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.065);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.07);
+    });
+  }
+
+  // Shop purchase joyful Japanese chime + coin sparkle
+  playPurchaseSuccess() {
+    this.unlock();
+    if (!this.initialized || !this.sfxEnabled) return;
+    const now = this.ctx.currentTime;
+    const notes = [587.33, 739.99, 880, 1174.66]; // Bright D major celebratory arpeggio
+    notes.forEach((freq, i) => {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      const t = now + i * 0.065;
+      osc.frequency.setValueAtTime(freq, t);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.14, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.38);
+    });
+  }
+
+  // Bankruptcy / Shop closed descending melancholic chime
+  playGameOver() {
+    this.unlock();
+    if (!this.initialized || !this.sfxEnabled) return;
+    const now = this.ctx.currentTime;
+    const notes = [392.0, 349.23, 311.13, 261.63]; // Descending G -> F -> Eb -> C
+    notes.forEach((freq, i) => {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      const t = now + i * 0.16;
+      osc.frequency.setValueAtTime(freq, t);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.13, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.58);
+    });
+  }
+
   // Trash / snack eat sound
   playTrashOrEat(isEat = false) {
     this.unlock();
@@ -586,36 +674,241 @@ export class BBQAudioEngine {
     }
   }
 
-  // Soft warm Japanese Yo-scale / Pentatonic koto-style chill background plucks
-  _playBgmNote() {
+  // Upbeat 118 BPM 8-bar Japanese Izakaya / Classic Flash Cooking Game Multi-Track BGM
+  // Layers: Cheerful Marimba Lead + Strummed Acoustic Chords + Bouncy Bass + Light Percussion
+  _scheduleBgmStep(step, t) {
     if (!this.ctx || !this.bgmGain) return;
-    // D major / Japanese Yo pentatonic (D, E, G, A, B) across warm mid octaves
-    const scale = [293.66, 329.63, 392.0, 440.0, 493.88, 587.33, 659.25, 783.99];
-    const pattern = [0, 2, 3, 5, 4, 2, 1, 3, 5, 6, 4, 2];
-    const idx = pattern[this.bgmStep % pattern.length];
-    this.bgmStep++;
 
-    const freq = scale[idx] * (Math.random() < 0.2 ? 0.5 : 1);
-    const now = this.ctx.currentTime;
+    const bar = Math.floor(step / 8); // 0..7
+    const beatInBar = step % 8;       // 0..7 (8th notes)
 
-    const osc = this.ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.value = freq;
+    // 8-bar lively G-major pentatonic / city-pop izakaya melody (MIDI notes, 0 = rest)
+    const melody = [
+      // Bar 0 (Gmaj7)
+      74, 0, 71, 74, 76, 0, 74, 71,
+      // Bar 1 (Em7)
+      69, 0, 67, 69, 71, 0,  0, 67,
+      // Bar 2 (Cmaj7)
+      72, 0, 71, 69, 67, 0, 71, 74,
+      // Bar 3 (D6)
+      76, 0, 74,  0, 71, 69, 0,  0,
+      // Bar 4 (Gmaj7)
+      74, 0, 76, 79, 76, 0, 74, 71,
+      // Bar 5 (Bm7)
+      74, 0, 71, 69, 71, 0, 74,  0,
+      // Bar 6 (Am7 -> D7)
+      72, 0, 71, 69, 74, 0, 76, 74,
+      // Bar 7 (G6 -> D9sus4 pickup)
+      71, 0, 69, 67, 67, 0, 69, 71,
+    ];
+
+    // Warm acoustic chord voicings (split-bar support on bars 6 & 7)
+    const chordsFirstHalf = [
+      [55, 59, 62, 66], // Gmaj7
+      [52, 55, 59, 62], // Em7
+      [48, 52, 55, 59], // Cmaj7
+      [50, 54, 57, 59], // D6
+      [55, 59, 62, 66], // Gmaj7
+      [47, 50, 54, 57], // Bm7
+      [45, 48, 52, 55], // Am7
+      [55, 59, 62, 64], // G6
+    ];
+    const chordsSecondHalf = [
+      [55, 59, 62, 66], // Gmaj7
+      [52, 55, 59, 62], // Em7
+      [48, 52, 55, 59], // Cmaj7
+      [50, 54, 57, 60], // D7
+      [55, 59, 62, 66], // Gmaj7
+      [47, 50, 54, 57], // Bm7
+      [50, 54, 57, 60], // D7
+      [50, 55, 57, 60], // D9sus4
+    ];
+
+    // Bouncy upright bass roots
+    const bassLines = [
+      [43, 0, 0, 47, 50, 0, 47, 0], // G2 - B2 D3 B2
+      [40, 0, 0, 43, 47, 0, 43, 0], // E2 - G2 B2 G2
+      [48, 0, 0, 47, 43, 0, 45, 0], // C3 - B2 G2 A2
+      [50, 0, 0, 45, 42, 0, 45, 0], // D3 - A2 F#2 A2
+      [43, 0, 0, 47, 50, 0, 47, 0], // G2 - B2 D3 B2
+      [47, 0, 0, 45, 42, 0, 45, 0], // B2 - A2 F#2 A2
+      [45, 0, 0, 48, 50, 0, 45, 0], // A2 - C3 D3 A2
+      [43, 0, 0, 47, 50, 0, 45, 0], // G2 - B2 D3 A2
+    ];
+
+    // 1. Lead Marimba / Electric Kalimba Melody
+    const melMidi = melody[step];
+    if (melMidi > 0) {
+      const nextRest = melody[(step + 1) % 64] === 0;
+      this._bgmPlayLead(this._midiToFreq(melMidi), t, nextRest ? 0.38 : 0.23);
+    }
+
+    // 2. Strummed Acoustic Chords (upbeat bouncy rhythm on steps 0, 3, 6)
+    if (beatInBar === 0 || beatInBar === 3 || beatInBar === 6) {
+      const chord = beatInBar < 4 ? chordsFirstHalf[bar] : chordsSecondHalf[bar];
+      const vol = beatInBar === 0 ? 0.14 : 0.09;
+      const dur = beatInBar === 0 ? 0.36 : 0.22;
+      this._bgmPlayChordStrum(chord, t, vol, dur);
+    }
+
+    // 3. Bouncy Upright Bass
+    const bassMidi = bassLines[bar][beatInBar];
+    if (bassMidi > 0) {
+      this._bgmPlayBass(this._midiToFreq(bassMidi), t, beatInBar === 0 || beatInBar === 4 ? 0.34 : 0.20);
+    }
+
+    // 4. Light Cozy Rhythm (soft kick on 1 & 3, woody clave on 2 & 4, airy shaker on offbeats)
+    if (beatInBar === 0 || beatInBar === 4) {
+      this._bgmPlaySoftKick(t);
+    } else if (beatInBar === 2 || beatInBar === 6) {
+      this._bgmPlayWoodTick(t, beatInBar === 6 ? 1040 : 880);
+    }
+    if (beatInBar % 2 === 1) {
+      this._bgmPlayShaker(t);
+    }
+  }
+
+  _bgmPlayLead(freq, t, dur) {
+    const osc1 = this.ctx.createOscillator();
+    osc1.type = 'triangle';
+    osc1.frequency.setValueAtTime(freq, t);
+
+    // Warm marimba-like 2nd harmonic shimmer
+    const osc2 = this.ctx.createOscillator();
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(freq * 2, t);
+    const g2 = this.ctx.createGain();
+    g2.gain.setValueAtTime(0.18, t);
+    g2.gain.exponentialRampToValueAtTime(0.001, t + dur * 0.45);
 
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(1600, now);
-    lp.frequency.exponentialRampToValueAtTime(420, now + 1.4);
+    lp.frequency.setValueAtTime(2600, t);
+    lp.frequency.exponentialRampToValueAtTime(880, t + dur);
+
+    const env = this.ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(0.24, t + 0.008);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.06);
+
+    osc1.connect(lp);
+    osc2.connect(g2);
+    g2.connect(lp);
+    lp.connect(env);
+    env.connect(this.bgmGain);
+
+    osc1.start(t);
+    osc2.start(t);
+    osc1.stop(t + dur + 0.08);
+    osc2.stop(t + dur + 0.08);
+  }
+
+  _bgmPlayChordStrum(midiNotes, t, vol, dur) {
+    midiNotes.forEach((m, idx) => {
+      const nt = t + idx * 0.013; // 13ms acoustic guitar/ukulele downstroke strum
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(this._midiToFreq(m), nt);
+
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1900, nt);
+      lp.frequency.exponentialRampToValueAtTime(620, nt + dur);
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, nt);
+      g.gain.linearRampToValueAtTime(vol / midiNotes.length, nt + 0.007);
+      g.gain.exponentialRampToValueAtTime(0.0001, nt + dur);
+
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(this.bgmGain);
+      osc.start(nt);
+      osc.stop(nt + dur + 0.03);
+    });
+  }
+
+  _bgmPlayBass(freq, t, dur) {
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, t);
+
+    const sub = this.ctx.createOscillator();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(freq * 2, t);
+    const subLP = this.ctx.createBiquadFilter();
+    subLP.type = 'lowpass';
+    subLP.frequency.setValueAtTime(420, t);
+    const subG = this.ctx.createGain();
+    subG.gain.value = 0.22;
+
+    const env = this.ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(0.28, t + 0.01);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+    osc.connect(env);
+    sub.connect(subLP);
+    subLP.connect(subG);
+    subG.connect(env);
+    env.connect(this.bgmGain);
+
+    osc.start(t);
+    sub.start(t);
+    osc.stop(t + dur + 0.03);
+    sub.stop(t + dur + 0.03);
+  }
+
+  _bgmPlaySoftKick(t) {
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(118, t);
+    osc.frequency.exponentialRampToValueAtTime(48, t + 0.09);
 
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(0.18, now + 0.015);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 1.6);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.18, t + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
 
-    osc.connect(lp);
-    lp.connect(g);
+    osc.connect(g);
     g.connect(this.bgmGain);
-    osc.start(now);
-    osc.stop(now + 1.65);
+    osc.start(t);
+    osc.stop(t + 0.12);
+  }
+
+  _bgmPlayWoodTick(t, freq) {
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, t);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.72, t + 0.025);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.075, t + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.032);
+
+    osc.connect(g);
+    g.connect(this.bgmGain);
+    osc.start(t);
+    osc.stop(t + 0.04);
+  }
+
+  _bgmPlayShaker(t) {
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(7200, t);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.042, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.028);
+
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(this.bgmGain);
+    src.start(t, Math.random() * 2.0, 0.035);
   }
 }
