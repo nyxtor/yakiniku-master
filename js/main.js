@@ -14,10 +14,10 @@ import {
   getCheapestUnlockedMeatCost,
   getRecommendedWorkingCapital,
   hasAffordableUpgrade,
-} from './config.js?v=20261230b';
-import { AssetManager } from './assets.js?v=20261230b';
-import { BBQAudioEngine } from './audio.js?v=20261230b';
-import { YakinikuGame } from './game.js?v=20261230b';
+} from './config.js?v=20261230c';
+import { AssetManager } from './assets.js?v=20261230c';
+import { BBQAudioEngine } from './audio.js?v=20261230c';
+import { YakinikuGame } from './game.js?v=20261230c';
 
 const $ = (id) => document.getElementById(id);
 

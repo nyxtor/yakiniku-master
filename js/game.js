@@ -8,9 +8,9 @@ import {
   STAGES,
   CUSTOMERS,
   getCheapestUnlockedMeatCost,
-} from './config.js?v=20261230b';
-import { ParticleSystem } from './particles.js?v=20261230b';
-import { GrillRenderer } from './grillRenderer.js?v=20261230b';
+} from './config.js?v=20261230c';
+import { ParticleSystem } from './particles.js?v=20261230c';
+import { GrillRenderer } from './grillRenderer.js?v=20261230c';
 
 function pickRandom(arr) {
   return arr[Math.floor(Math.random() * arr.length)];

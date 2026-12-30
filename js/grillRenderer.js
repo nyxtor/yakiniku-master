@@ -1,5 +1,5 @@
 // 寫實日式炭火烤網、備長炭呼吸光影、食材梅納熟度與醬料塗層渲染引擎
-import { INGREDIENTS_BY_ID, SEASONINGS_BY_ID, getDonenessInfo } from './config.js?v=20261230b';
+import { INGREDIENTS_BY_ID, SEASONINGS_BY_ID, getDonenessInfo } from './config.js?v=20261230c';
 
 // Deterministic pseudo-random helper for consistent spice speckle placement per meat instance
 function seededRand(seed) {
@@ -32,28 +32,32 @@ export class GrillRenderer {
   }
 
   computeLayout(width, height) {
-    const isPortrait = width < height * 1.02;
+    // Always decide portrait vs landscape from the screen/viewport orientation (not inner canvas box!),
+    // so taller 2-item customer cards on mobile Safari never flip the plate to the right side!
+    const vw = typeof window !== 'undefined' ? window.innerWidth : width;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : height;
+    const isPortrait = vw <= 720 || vw < vh;
     this.layout.width = width;
     this.layout.height = height;
     this.layout.isPortrait = isPortrait;
 
     if (isPortrait) {
       // Mobile portrait layout: big thumb-friendly charcoal grill centered above,
-      // serving plate + Serve button bottom-left, tasting/discard bowl bottom-right (overlap-proof!)
-      const grillR = Math.min(width * 0.42, height * 0.315);
+      // serving plate + Serve button bottom-left, discard bowl bottom-right (100% stable & overlap-proof!)
+      const grillR = Math.min(width * 0.42, height * 0.308);
       const grillX = width * 0.5;
-      const grillY = Math.max(grillR + 12, height * 0.345);
+      const grillY = Math.max(grillR + 10, height * 0.33);
 
       const grillBottom = grillY + grillR;
-      const availBelow = Math.max(96, height - grillBottom);
-      const serveSpace = 44;
-      const plateMaxH = Math.max(66, (availBelow - serveSpace - 10) * 0.88);
-      const plateW = Math.min(width * 0.52, plateMaxH / 0.66, 208);
+      const availBelow = Math.max(94, height - grillBottom);
+      const serveSpace = 42;
+      const plateMaxH = Math.max(62, (availBelow - serveSpace - 8) * 0.88);
+      const plateW = Math.min(width * 0.50, plateMaxH / 0.66, 206);
       const plateH = plateW * 0.66;
-      const plateY = grillBottom + (availBelow - serveSpace) * 0.52;
+      const plateY = grillBottom + (availBelow - serveSpace) * 0.50;
       const plateX = Math.max(plateW * 0.54, width * 0.36);
 
-      const bowlR = Math.min(36, Math.max(28, plateH * 0.34));
+      const bowlR = Math.min(36, Math.max(26, plateH * 0.35));
       const bowlX = Math.min(width - bowlR - 14, Math.max(plateX + plateW * 0.5 + bowlR + 14, width * 0.81));
 
       this.layout.grill = { x: grillX, y: grillY, r: grillR };
@@ -684,14 +688,24 @@ export class GrillRenderer {
     }
     ctx.restore();
 
-    // Subtle label when plate is empty
+    // Subtle label when plate is empty (fits strictly inside ceramic dish even on compact mobile Safari screens!)
     if (state.plateItems.length === 0) {
       ctx.save();
-      ctx.font = '600 13px "Noto Sans TC", "PingFang TC", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = isDropHighlight ? 'rgba(255, 224, 140, 0.95)' : 'rgba(225, 212, 195, 0.45)';
-      ctx.fillText(isDropHighlight ? '放開即可擺盤！' : '出餐盤・拖曳烤肉至此', x, y);
+      ctx.fillStyle = isDropHighlight ? 'rgba(255, 224, 140, 0.95)' : 'rgba(225, 212, 195, 0.48)';
+      if (w < 168) {
+        ctx.font = '600 11px "Noto Sans TC", "PingFang TC", sans-serif';
+        if (isDropHighlight) {
+          ctx.fillText('放開擺盤！', x, y);
+        } else {
+          ctx.fillText('出餐盤', x, y - 7);
+          ctx.fillText('拖曳烤肉至此', x, y + 8);
+        }
+      } else {
+        ctx.font = '600 13px "Noto Sans TC", "PingFang TC", sans-serif';
+        ctx.fillText(isDropHighlight ? '放開即可擺盤！' : '出餐盤・拖曳烤肉至此', x, y);
+      }
       ctx.restore();
     }
   }
